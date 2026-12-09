@@ -100,6 +100,8 @@ export type WallpaperConfig = {
   date: DateConfig;
   info: InfoConfig;
   anim: AnimConfig;
+  /** Photo zoom (1 = fill screen) and pan offset (fractions of the screen). */
+  image: { scale: number; x: number; y: number };
   parallax: { enabled: boolean; strength: number };
   dim: number;
 };

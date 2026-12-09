@@ -43,11 +43,12 @@ class DepthRenderer(
   ) {
     canvas.drawColor(Color.BLACK)
     val over = if (config.parallax) OVERSCAN else 1f
-    val scale = max(w.toFloat() / background.width, h.toFloat() / background.height) * over
+    // cover-fit, then the user's zoom / pan (mirror: photoRect() in src/clockLayout.ts)
+    val scale = max(w.toFloat() / background.width, h.toFloat() / background.height) * over * config.imageScale
     val dw = background.width * scale
     val dh = background.height * scale
-    val left = (w - dw) / 2f
-    val top = (h - dh) / 2f
+    val left = (w - dw) / 2f + config.imageX * w
+    val top = (h - dh) / 2f + config.imageY * h
     val shift = if (config.parallax) w * MAX_SHIFT * config.parallaxStrength else 0f
     val sx = tiltX * shift
     val sy = tiltY * shift

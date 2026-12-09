@@ -1,4 +1,5 @@
 import type { Align, WallpaperConfig } from '../modules/depthify-native';
+import { OVERSCAN } from './clockStyles';
 import { fontMetrics } from './fonts';
 
 /**
@@ -111,4 +112,13 @@ export function dateBox(cfg: WallpaperConfig, L: ClockLayout, w: number) {
   const width = Math.min(w, L.dateSize * 12);
   const left = L.dateAlign === 'left' ? L.dateX : L.dateAlign === 'right' ? L.dateX - width : L.dateX - width / 2;
   return { left, right: left + width, top: L.dateBaseline - L.dateAsc, bottom: L.dateBaseline + L.dateDesc };
+}
+
+/** Where the photo lands on a w×h screen: cover-fit, overscan for parallax, then the user's zoom / pan. Mirror of DepthRenderer.kt. */
+export function photoRect(cfg: WallpaperConfig, image: { width: number; height: number }, w: number, h: number) {
+  const over = cfg.parallax.enabled ? OVERSCAN : 1;
+  const scale = Math.max(w / image.width, h / image.height) * over * cfg.image.scale;
+  const dw = image.width * scale;
+  const dh = image.height * scale;
+  return { left: (w - dw) / 2 + cfg.image.x * w, top: (h - dh) / 2 + cfg.image.y * h, dw, dh };
 }

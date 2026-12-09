@@ -23,17 +23,18 @@ import {
   type Stroke,
   type WallpaperConfig,
 } from '../../modules/depthify-native';
-import { clockBox, computeLayout } from '../clockLayout';
+import { clockBox, computeLayout, photoRect } from '../clockLayout';
 import { ANIMATIONS } from '../animations';
-import { applyStyle, fitClock, CLOCK_STYLES, DATE_FORMATS, DEFAULT_CONFIG, OVERSCAN, type ClockStyle } from '../clockStyles';
+import { applyStyle, fitClock, CLOCK_STYLES, DATE_FORMATS, DEFAULT_CONFIG, type ClockStyle } from '../clockStyles';
 import { FONTS, fontProps } from '../fonts';
 import { Slider } from '../components/Slider';
 import { Button, Chip, Row } from '../components/ui';
 import { WallpaperPreview, type PreviewMode } from '../components/WallpaperPreview';
 import { clockColors, colors, space } from '../theme';
 
-type Tab = 'clock' | 'date' | 'effects' | 'wake' | 'info' | 'mask' | 'depth' | 'motion' | 'export';
+type Tab = 'photo' | 'clock' | 'date' | 'effects' | 'wake' | 'info' | 'mask' | 'depth' | 'motion' | 'export';
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'photo', label: 'Photo' },
   { id: 'clock', label: 'Clock' },
   { id: 'date', label: 'Date' },
   { id: 'effects', label: 'Effects' },
@@ -105,7 +106,7 @@ export function EditorScreen({
   }, [config, mask, foreground, project]);
 
   const mode: PreviewMode = tab === 'mask' ? 'mask' : tab === 'depth' ? 'depth' : 'wallpaper';
-  const editable = tab === 'clock' || tab === 'date' || tab === 'effects' || tab === 'info';
+  const editable = tab === 'photo' || tab === 'clock' || tab === 'date' || tab === 'effects' || tab === 'info';
   const layers = { source: project.source, mid: project.mid, foreground, depth: project.depth };
   const setClock = (patch: Partial<ClockConfig>) => setConfig((c) => ({ ...c, clock: { ...c.clock, ...patch } }));
   const setDate = (patch: Partial<DateConfig>) => setConfig((c) => ({ ...c, date: { ...c.date, ...patch } }));
@@ -253,11 +254,16 @@ export function EditorScreen({
           brush={{ mode: brushMode, sizePx: brushSize }}
           onStroke={onStroke}
           onConfigChange={editable ? setConfig : undefined}
+          gestureTarget={tab === 'photo' ? 'photo' : 'clock'}
           preventDateOverlap
         />
         )}
         {busy === 'mask' ? <Text style={s.working}>Refining mask…</Text> : null}
-        {editable ? <Text style={s.gestureHint}>Drag to move · pinch to resize · twist to rotate</Text> : null}
+        {editable ? (
+          <Text style={s.gestureHint}>
+            {tab === 'photo' ? 'Drag to move the photo · pinch to zoom in or out' : 'Drag to move · pinch to resize · twist to rotate'}
+          </Text>
+        ) : null}
         {tab === 'wake' ? <Text style={s.gestureHint}>Exactly as it plays when you press the power button</Text> : null}
       </View>
 
@@ -268,6 +274,27 @@ export function EditorScreen({
       </ScrollView>
 
       <ScrollView style={s.panel} contentContainerStyle={{ paddingBottom: space(12) }} keyboardShouldPersistTaps="handled">
+        {tab === 'photo' && (
+          <>
+            <Slider label="Zoom" value={config.image.scale} min={0.4} max={5} format={(v) => `${v.toFixed(2)}×`}
+              onChange={(v) => setConfig((x) => ({ ...x, image: { ...x.image, scale: v } }))} />
+            <Slider label="Left / right" value={config.image.x} min={-1} max={1} format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => setConfig((x) => ({ ...x, image: { ...x.image, x: v } }))} />
+            <Slider label="Up / down" value={config.image.y} min={-1} max={1} format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => setConfig((x) => ({ ...x, image: { ...x.image, y: v } }))} />
+            <Row style={{ marginTop: space(3) }}>
+              <Button variant="ghost" title="Reset photo" style={{ flex: 1 }}
+                onPress={() => setConfig((x) => ({ ...x, image: { scale: 1, x: 0, y: 0 } }))} />
+              <Button variant="ghost" title="Auto-place clock" style={{ flex: 1 }}
+                onPress={() => setConfig((cfg) => autoPlace(cfg, project, image, previewW, previewH))} />
+            </Row>
+            <Text style={s.help}>
+              The subject cut-out moves and zooms with the photo, so the depth effect stays aligned. Zooming out below 1×
+              leaves black (AMOLED) borders.
+            </Text>
+          </>
+        )}
+
         {tab === 'clock' && (
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
@@ -548,12 +575,9 @@ function autoPlace(
 ): WallpaperConfig {
   const subj = project.subject;
   if (!subj) return cfg;
-  const over = cfg.parallax.enabled ? OVERSCAN : 1;
-  const scale = Math.max(w / image.width, h / image.height) * over;
-  const top = (h - image.height * scale) / 2;
-  const left = (w - image.width * scale) / 2;
-  const headY = (top + subj.top * image.height * scale) / h;
-  const headX = (left + subj.centerX * image.width * scale) / w;
+  const P = photoRect(cfg, image, w, h);
+  const headY = (P.top + subj.top * P.dh) / h;
+  const headX = (P.left + subj.centerX * P.dw) / w;
 
   const L = computeLayout(cfg, w, h);
   const box = clockBox(cfg, L, w);

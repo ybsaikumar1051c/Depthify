@@ -89,7 +89,11 @@ data class WallpaperConfig(
   val anim: AnimConfig = AnimConfig(),
   val parallax: Boolean = true,
   val parallaxStrength: Float = 1f,
-  val dim: Float = 0f
+  val dim: Float = 0f,
+  /** Photo framing: zoom (1 = fill the screen) and offset as fractions of the screen. */
+  val imageScale: Float = 1f,
+  val imageX: Float = 0f,
+  val imageY: Float = 0f
 ) {
   companion object {
     private fun color(s: String?, fallback: Int): Int =
@@ -172,7 +176,10 @@ data class WallpaperConfig(
         ),
         parallax = p.optBoolean("enabled", true),
         parallaxStrength = p.f("strength", 1f, 0f, 2f),
-        dim = o.f("dim", 0f, 0f, 0.8f)
+        dim = o.f("dim", 0f, 0f, 0.8f),
+        imageScale = (o.optJSONObject("image") ?: JSONObject()).f("scale", 1f, 0.4f, 5f),
+        imageX = (o.optJSONObject("image") ?: JSONObject()).f("x", 0f, -2f, 2f),
+        imageY = (o.optJSONObject("image") ?: JSONObject()).f("y", 0f, -2f, 2f)
       )
     }
   }

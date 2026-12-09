@@ -2,8 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Animated, GestureResponderEvent, Image, PanResponder, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { fileUri, type Stroke, type WallpaperConfig } from '../../modules/depthify-native';
-import { clockBox, computeLayout, dateBox } from '../clockLayout';
-import { LAYER_FACTOR, MAX_SHIFT, OVERSCAN } from '../clockStyles';
+import { clockBox, computeLayout, dateBox, photoRect } from '../clockLayout';
+import { LAYER_FACTOR, MAX_SHIFT } from '../clockStyles';
 import { useTilt } from '../hooks/useTilt';
 import { colors } from '../theme';
 import { ClockLayer } from './ClockLayer';
@@ -23,6 +23,8 @@ type Props = {
   onConfigChange?: (c: WallpaperConfig) => void;
   /** Keep a free-floating date from landing on top of the clock. */
   preventDateOverlap?: boolean;
+  /** 'photo': drag pans the photo and pinch zooms it, instead of moving the clock. */
+  gestureTarget?: 'clock' | 'photo';
 };
 
 const touches = (e: GestureResponderEvent) => e.nativeEvent.touches ?? [];
@@ -40,12 +42,7 @@ export function WallpaperPreview(props: Props) {
   const tilt = useTilt(parallax);
 
   // Cover-fit geometry (identical to the renderer); also maps touches to image coordinates.
-  const over = config.parallax.enabled ? OVERSCAN : 1;
-  const scale = Math.max(width / image.width, height / image.height) * over;
-  const dw = image.width * scale;
-  const dh = image.height * scale;
-  const left = (width - dw) / 2;
-  const top = (height - dh) / 2;
+  const { left, top, dw, dh } = photoRect(config, image, width, height);
   const shift = width * MAX_SHIFT * config.parallax.strength;
 
   const move = (f: number) => ({
@@ -94,7 +91,7 @@ export function WallpaperPreview(props: Props) {
   // ---------- clock / date gestures ----------
   const [guide, setGuide] = useState(false);
   const g = useRef<{
-    target: 'clock' | 'date';
+    target: 'clock' | 'date' | 'photo';
     start: WallpaperConfig;
     d0?: number;
     a0?: number;
@@ -109,6 +106,10 @@ export function WallpaperPreview(props: Props) {
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (e) => {
           const cfg = latest.current.config;
+          if (latest.current.gestureTarget === 'photo') {
+            g.current = { target: 'photo', start: cfg };
+            return;
+          }
           const L = computeLayout(cfg, width, height);
           const { locationX: x, locationY: y } = e.nativeEvent;
           const db = dateBox(cfg, L, width);
@@ -132,6 +133,10 @@ export function WallpaperPreview(props: Props) {
             }
             const base = st.pinchStart!;
             const k = dist(t) / Math.max(1, st.d0);
+            if (st.target === 'photo') {
+              cb({ ...base, image: { ...base.image, scale: Math.min(5, Math.max(0.4, base.image.scale * k)) } });
+              return;
+            }
             let rot = base.clock.rotation + (angle(t) - st.a0!);
             rot = ((rot + 540) % 360) - 180;
             if (Math.abs(rot) < 4) rot = 0; // snap upright
@@ -143,6 +148,10 @@ export function WallpaperPreview(props: Props) {
           }
           if (st.d0 !== undefined) return; // ignore the leftover finger after a pinch
           const s0 = st.start;
+          if (st.target === 'photo') {
+            cb({ ...s0, image: { ...s0.image, x: s0.image.x + gs.dx / width, y: s0.image.y + gs.dy / height } });
+            return;
+          }
           if (st.target === 'date') {
             cb({ ...s0, date: { ...s0.date, x: s0.date.x + gs.dx / width, y: s0.date.y + gs.dy / height } });
           } else {
