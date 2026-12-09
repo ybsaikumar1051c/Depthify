@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   BackHandler,
   Dimensions,
   PixelRatio,
@@ -12,7 +13,9 @@ import {
   View,
 } from 'react-native';
 import {
+  DepthPreview,
   Depthify,
+  type AnimConfig,
   type Align,
   type ClockConfig,
   type DateConfig,
@@ -21,18 +24,20 @@ import {
   type WallpaperConfig,
 } from '../../modules/depthify-native';
 import { clockBox, computeLayout } from '../clockLayout';
-import { applyStyle, CLOCK_STYLES, DATE_FORMATS, DEFAULT_CONFIG, OVERSCAN, type ClockStyle } from '../clockStyles';
+import { ANIMATIONS } from '../animations';
+import { applyStyle, fitClock, CLOCK_STYLES, DATE_FORMATS, DEFAULT_CONFIG, OVERSCAN, type ClockStyle } from '../clockStyles';
 import { FONTS, fontProps } from '../fonts';
 import { Slider } from '../components/Slider';
 import { Button, Chip, Row } from '../components/ui';
 import { WallpaperPreview, type PreviewMode } from '../components/WallpaperPreview';
 import { clockColors, colors, space } from '../theme';
 
-type Tab = 'clock' | 'date' | 'effects' | 'info' | 'mask' | 'depth' | 'motion' | 'export';
+type Tab = 'clock' | 'date' | 'effects' | 'wake' | 'info' | 'mask' | 'depth' | 'motion' | 'export';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'clock', label: 'Clock' },
   { id: 'date', label: 'Date' },
   { id: 'effects', label: 'Effects' },
+  { id: 'wake', label: 'Wake animation' },
   { id: 'info', label: 'Info' },
   { id: 'mask', label: 'Brush' },
   { id: 'depth', label: 'Depth' },
@@ -70,7 +75,8 @@ export function EditorScreen({
   const [brushMode, setBrushMode] = useState<'brush' | 'erase'>('brush');
   const [brushSize, setBrushSize] = useState(36);
   const [busy, setBusy] = useState<string | null>(null);
-  const [staticClock, setStaticClock] = useState(false);
+  const [playToken, setPlayToken] = useState(0);
+  const [liveActive, setLiveActive] = useState(() => Depthify.isLiveWallpaperActive());
   const [presets, setPresets] = useState<Preset[]>(() => Depthify.readStore<Preset[]>('presets', []));
 
   useEffect(() => {
@@ -80,6 +86,11 @@ export function EditorScreen({
     });
     return () => sub.remove();
   }, [onClose]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && setLiveActive(Depthify.isLiveWallpaperActive()));
+    return () => sub.remove();
+  }, []);
 
   // Autosave (debounced) so every wallpaper can be reopened from the home screen.
   const mask = maskHistory[maskHistory.length - 1];
@@ -98,6 +109,10 @@ export function EditorScreen({
   const layers = { source: project.source, mid: project.mid, foreground, depth: project.depth };
   const setClock = (patch: Partial<ClockConfig>) => setConfig((c) => ({ ...c, clock: { ...c.clock, ...patch } }));
   const setDate = (patch: Partial<DateConfig>) => setConfig((c) => ({ ...c, date: { ...c.date, ...patch } }));
+  const setAnim = (patch: Partial<AnimConfig>, play = true) => {
+    setConfig((c) => ({ ...c, anim: { ...c.anim, ...patch } }));
+    if (play) setPlayToken((n) => n + 1);
+  };
   const setInfo = (patch: Partial<WallpaperConfig['info']>) => setConfig((c) => ({ ...c, info: { ...c.info, ...patch } }));
   const palette = useMemo(() => {
     const all = [...clockColors, ...(project.palette ?? [])].map((c) => c.toUpperCase());
@@ -175,19 +190,32 @@ export function EditorScreen({
       Alert.alert('Saved', 'Wallpaper saved to Pictures/Depthify.');
     });
   const setStatic = (target: 'home' | 'lock' | 'both') =>
-    run('static', async () => {
-      await Depthify.setStaticWallpaper(await renderPng(staticClock), target);
-      Alert.alert(
-        'Done',
-        staticClock
-          ? `Applied (${target}). This image contains the time it was made — it will not tick. Use Live for a real clock.`
-          : `Applied (${target}) without a clock.`
-      );
-    });
+    Alert.alert(
+      'Still image, no clock',
+      'A still image cannot show the time, so it is applied WITHOUT the clock' +
+        (target !== 'home' ? ' and replaces the live Depthify wallpaper on the lock screen.' : '.') +
+        '\n\nFor a ticking clock use "Set as live wallpaper" instead.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Apply still image',
+          onPress: () =>
+            run('static', async () => {
+              await Depthify.setStaticWallpaper(await renderPng(false), target);
+              setLiveActive(Depthify.isLiveWallpaperActive());
+            }),
+        },
+      ]
+    );
   const setLive = () =>
     run('live', async () => {
       const res = await Depthify.applyLiveWallpaper(layers, config);
       if (!res.openedPicker) Alert.alert('Updated', 'Your Depthify live wallpaper was updated.');
+      else
+        Alert.alert(
+          'Almost done',
+          'On the next screen tap "Set wallpaper" and choose "Home and lock screens" so the clock also ticks on the lock screen.'
+        );
     });
 
   const c = config.clock;
@@ -205,6 +233,16 @@ export function EditorScreen({
       </View>
 
       <View style={s.previewWrap}>
+        {tab === 'wake' ? (
+          <View style={[s.nativePreview, { width: previewW, height: previewH }]}>
+            <DepthPreview
+              style={StyleSheet.absoluteFill}
+              layersJson={JSON.stringify({ source: project.source, mid: project.mid, foreground })}
+              configJson={JSON.stringify(config)}
+              playToken={playToken}
+            />
+          </View>
+        ) : (
         <WallpaperPreview
           width={previewW}
           height={previewH}
@@ -217,8 +255,10 @@ export function EditorScreen({
           onConfigChange={editable ? setConfig : undefined}
           preventDateOverlap
         />
+        )}
         {busy === 'mask' ? <Text style={s.working}>Refining mask…</Text> : null}
         {editable ? <Text style={s.gestureHint}>Drag to move · pinch to resize · twist to rotate</Text> : null}
+        {tab === 'wake' ? <Text style={s.gestureHint}>Exactly as it plays when you press the power button</Text> : null}
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabsBar} contentContainerStyle={s.tabs}>
@@ -299,9 +339,9 @@ export function EditorScreen({
                     onChange={(v) => setClock({ lineSpacing: v })} />
                 ) : null}
               </>
-            ) : (
-              <Toggle label="Seconds hand" value={c.seconds} onChange={(v) => setClock({ seconds: v })} />
-            )}
+            ) : null}
+            <Toggle label={c.kind === 'analog' ? 'Seconds hand' : 'Show seconds'} value={c.seconds}
+              onChange={(v) => setConfig((x) => ({ ...x, clock: fitClock({ ...x.clock, seconds: v }) }))} />
 
             <Label text="Alignment" />
             <AlignChips value={c.align} onChange={(a) => setClock({ align: a, x: a === 'left' ? 0.08 : a === 'right' ? 0.92 : 0.5 })} />
@@ -392,6 +432,38 @@ export function EditorScreen({
           </>
         )}
 
+        {tab === 'wake' && (
+          <>
+            <Button title="▶  Play animation" onPress={() => setPlayToken((n) => n + 1)} />
+            <Toggle label="Animate when the screen turns on" value={config.anim.enabled} onChange={(v) => setAnim({ enabled: v }, false)} />
+            <Toggle label="Random animation every time" value={config.anim.random} onChange={(v) => setAnim({ random: v })} />
+            {!config.anim.random ? (
+              <>
+                <Label text="Clock animation" />
+                <Row>
+                  {ANIMATIONS.map((a) => (
+                    <Chip key={a.id} label={a.label} active={config.anim.clock === a.id} onPress={() => setAnim({ clock: a.id })} />
+                  ))}
+                </Row>
+                <Label text="Date animation" />
+                <Row>
+                  {ANIMATIONS.filter((a) => a.id !== 'depth').map((a) => (
+                    <Chip key={a.id} label={a.label} active={config.anim.date === a.id} onPress={() => setAnim({ date: a.id })} />
+                  ))}
+                </Row>
+              </>
+            ) : null}
+            <Slider label="Duration" value={config.anim.duration} min={300} max={3000} step={50}
+              format={(v) => `${(v / 1000).toFixed(2)}s`} onChange={(v) => setAnim({ duration: v }, false)} />
+            <Slider label="Date delay" value={config.anim.dateDelay} min={0} max={1500} step={50}
+              format={(v) => `${(v / 1000).toFixed(2)}s`} onChange={(v) => setAnim({ dateDelay: v }, false)} />
+            <Text style={s.help}>
+              Plays every time you press the power button and the lock screen appears. The clock keeps the real time
+              while it animates. Works with the live wallpaper (Export → Set as live wallpaper).
+            </Text>
+          </>
+        )}
+
         {tab === 'info' && (
           <>
             <Toggle label="Greeting (Good morning…)" value={config.info.greeting} onChange={(v) => setInfo({ greeting: v })} />
@@ -440,13 +512,18 @@ export function EditorScreen({
 
         {tab === 'export' && (
           <View style={{ gap: space(3) }}>
-            <Button title="Set as live wallpaper (ticking clock + 3D)" onPress={setLive} loading={busy === 'live'} />
+            <View style={s.liveStatus}>
+              <View style={[s.liveDot, { backgroundColor: liveActive ? colors.ok : colors.danger }]} />
+              <Text style={s.liveText}>
+                {liveActive ? 'Depthify live wallpaper is active' : 'Live wallpaper is not active, so the clock cannot tick'}
+              </Text>
+            </View>
+            <Button title={liveActive ? 'Update live wallpaper' : 'Set as live wallpaper (ticking clock + 3D)'} onPress={setLive} loading={busy === 'live'} />
             <Text style={s.small}>
-              Live is the only way to get a clock that keeps the right time: it is redrawn every minute, and when the time,
-              time zone or date changes.
+              Only the live wallpaper has a real clock: it ticks every second, follows time and time-zone changes, and plays
+              the wake animation. In the system screen choose "Home and lock screens".
             </Text>
-            <Label text="Static image" />
-            <Toggle label="Include clock (frozen at current time)" value={staticClock} onChange={setStaticClock} />
+            <Label text="Still image (no clock)" />
             <Row>
               <Button variant="ghost" title="Home" onPress={() => setStatic('home')} loading={busy === 'static'} style={{ flex: 1 }} />
               <Button variant="ghost" title="Lock" onPress={() => setStatic('lock')} loading={busy === 'static'} style={{ flex: 1 }} />
@@ -620,6 +697,10 @@ const s = StyleSheet.create({
   fontCard: { width: 64, height: 64, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   fontSample: { color: colors.text, fontSize: 24, includeFontPadding: false },
   fontLabel: { color: colors.textFaint, fontSize: 10, marginTop: 2 },
+  nativePreview: { overflow: 'hidden', borderRadius: 28, borderWidth: 1, borderColor: colors.border, backgroundColor: '#000' },
+  liveStatus: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(2) },
+  liveDot: { width: 10, height: 10, borderRadius: 5 },
+  liveText: { color: colors.text, fontSize: 13, flex: 1 },
   presetChip: { paddingHorizontal: space(4), paddingVertical: space(2), borderRadius: 999, backgroundColor: colors.surfaceHi, borderWidth: 1, borderColor: colors.border },
   presetText: { color: colors.text, fontSize: 13 },
 });

@@ -41,6 +41,13 @@ class DepthifyNativeModule : Module() {
 
     Events("onTilt")
 
+    // Native preview that renders exactly like the wallpaper (used for the wake-animation preview).
+    View(DepthPreviewView::class) {
+      Prop("layersJson") { view: DepthPreviewView, json: String -> view.setLayers(json) }
+      Prop("configJson") { view: DepthPreviewView, json: String -> view.setConfig(json) }
+      Prop("playToken") { view: DepthPreviewView, token: Int -> view.setPlayToken(token) }
+    }
+
     Function("getModelStatus") { pipeline.modelStatus() }
 
     // ---- Clock text & fonts (so the preview matches the wallpaper exactly) ----

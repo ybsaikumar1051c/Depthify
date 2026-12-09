@@ -69,10 +69,24 @@ data class InfoConfig(
   val any: Boolean get() = battery || alarm || dayProgress || greeting
 }
 
+/** Wake-up animation, played when the screen turns on (power button) and the wallpaper becomes visible. */
+data class AnimConfig(
+  val enabled: Boolean = true,
+  /** an id from AnimIds.ALL */
+  val clock: String = "fade",
+  val date: String = "slideUp",
+  val duration: Long = 900L,
+  /** the date starts this much later than the clock */
+  val dateDelay: Long = 150L,
+  /** pick a new random animation on every wake */
+  val random: Boolean = false
+)
+
 data class WallpaperConfig(
   val clock: ClockConfig = ClockConfig(),
   val date: DateConfig = DateConfig(),
   val info: InfoConfig = InfoConfig(),
+  val anim: AnimConfig = AnimConfig(),
   val parallax: Boolean = true,
   val parallaxStrength: Float = 1f,
   val dim: Float = 0f
@@ -97,6 +111,7 @@ data class WallpaperConfig(
       val d = o.optJSONObject("date") ?: JSONObject()
       val i = o.optJSONObject("info") ?: JSONObject()
       val p = o.optJSONObject("parallax") ?: JSONObject()
+      val an = o.optJSONObject("anim") ?: JSONObject()
       val clockColor = color(c.optString("color"), Color.WHITE)
       return WallpaperConfig(
         clock = ClockConfig(
@@ -146,6 +161,14 @@ data class WallpaperConfig(
           alarm = i.optBoolean("alarm", false),
           dayProgress = i.optBoolean("dayProgress", false),
           greeting = i.optBoolean("greeting", false)
+        ),
+        anim = AnimConfig(
+          enabled = an.optBoolean("enabled", true),
+          clock = an.optString("clock", "fade"),
+          date = an.optString("date", "slideUp"),
+          duration = an.optLong("duration", 900L).coerceIn(200L, 4000L),
+          dateDelay = an.optLong("dateDelay", 150L).coerceIn(0L, 2000L),
+          random = an.optBoolean("random", false)
         ),
         parallax = p.optBoolean("enabled", true),
         parallaxStrength = p.f("strength", 1f, 0f, 2f),

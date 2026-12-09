@@ -1,4 +1,4 @@
-import type { ClockConfig, DateConfig, WallpaperConfig } from '../modules/depthify-native';
+import type { AnimConfig, ClockConfig, DateConfig, WallpaperConfig } from '../modules/depthify-native';
 
 /**
  * A clock style is a preset: picking one overwrites these clock fields; everything else
@@ -40,10 +40,20 @@ export const CLOCK_STYLES: ClockStyle[] = [
 
 export const getClockStyle = (id: string) => CLOCK_STYLES.find((s) => s.id === id) ?? CLOCK_STYLES[0];
 
-/** Apply a style preset onto a clock config (keeps position, use24h, overlap, etc.). */
+/** Apply a style preset onto a clock config (keeps position, use24h, overlap, seconds, etc.). */
 export function applyStyle(clock: ClockConfig, style: ClockStyle): ClockConfig {
   const { id, label, preview, ...fields } = style;
-  return { ...clock, ...fields, styleId: id };
+  return fitClock({ ...clock, ...fields, styleId: id });
+}
+
+const NARROW_FONTS = ['bebas', 'anton', 'condensed'];
+/** A one-line clock with seconds (09:41:07) is much wider: keep it on screen. */
+export function fitClock(clock: ClockConfig): ClockConfig {
+  if (clock.kind !== 'digital' || !clock.seconds) return clock;
+  const em = NARROW_FONTS.includes(clock.fontId) ? 0.42 : 0.6;
+  const chars = 8;
+  const max = 0.92 / (chars * (em + Math.max(0, clock.letterSpacing)));
+  return clock.size > max ? { ...clock, size: Number(max.toFixed(3)) } : clock;
 }
 
 export const DEFAULT_DATE: DateConfig = {
@@ -84,15 +94,25 @@ export const DEFAULT_CLOCK: ClockConfig = applyStyle(
     glow: 0,
     overlap: 1,
     use24h: true,
-    seconds: false,
+    seconds: true,
   },
   CLOCK_STYLES[0]
 );
+
+export const DEFAULT_ANIM: AnimConfig = {
+  enabled: true,
+  clock: 'fade',
+  date: 'slideUp',
+  duration: 900,
+  dateDelay: 150,
+  random: false,
+};
 
 export const DEFAULT_CONFIG: WallpaperConfig = {
   clock: DEFAULT_CLOCK,
   date: DEFAULT_DATE,
   info: { battery: false, alarm: false, dayProgress: false, greeting: false },
+  anim: DEFAULT_ANIM,
   parallax: { enabled: true, strength: 1 },
   dim: 0,
 };
@@ -103,6 +123,7 @@ export function normalizeConfig(c: Partial<WallpaperConfig> | undefined): Wallpa
     clock: { ...DEFAULT_CLOCK, ...(c?.clock ?? {}) },
     date: { ...DEFAULT_DATE, ...(c?.date ?? {}) },
     info: { ...DEFAULT_CONFIG.info, ...(c?.info ?? {}) },
+    anim: { ...DEFAULT_ANIM, ...(c?.anim ?? {}) },
     parallax: { ...DEFAULT_CONFIG.parallax, ...(c?.parallax ?? {}) },
     dim: c?.dim ?? 0,
   };

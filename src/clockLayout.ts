@@ -14,6 +14,7 @@ export type ClockLayout = {
   bottom: number;
   baseline1: number;
   baseline2: number;
+  baseline3: number;
   left: number;
   blockW: number;
   cardW: number;
@@ -45,16 +46,18 @@ export function computeLayout(cfg: WallpaperConfig, w: number, h: number): Clock
   let bottom = 0;
   let baseline1 = 0;
   let baseline2 = 0;
+  let baseline3 = 0;
   let blockW = 0;
 
   switch (c.kind) {
     case 'stacked':
       baseline1 = top + asc;
       baseline2 = baseline1 + (asc + desc) * c.lineSpacing;
-      bottom = baseline2 + desc;
+      baseline3 = baseline2 + (asc + desc) * c.lineSpacing;
+      bottom = (c.seconds ? baseline3 : baseline2) + desc;
       break;
     case 'flip':
-      blockW = cardW * 2 + cardGap;
+      blockW = cardW * (c.seconds ? 3 : 2) + cardGap * (c.seconds ? 2 : 1);
       bottom = top + cardH;
       baseline1 = top + cardH / 2 + (asc - desc) / 2;
       break;
@@ -92,14 +95,14 @@ export function computeLayout(cfg: WallpaperConfig, w: number, h: number): Clock
   const infoBaseline = infoTop + dm.ascent * infoSize;
 
   return {
-    s, asc, desc, anchorX, top, bottom, baseline1, baseline2, left, blockW, cardW, cardH, cardGap, pivotY,
+    s, asc, desc, anchorX, top, bottom, baseline1, baseline2, baseline3, left, blockW, cardW, cardH, cardGap, pivotY,
     dateSize, dateAsc, dateDesc, dateX, dateBaseline, dateAlign, infoSize, infoBaseline,
   };
 }
 
 /** Rough bounding box of the clock block in px (for hit-testing drags and no-overlap snapping). */
 export function clockBox(cfg: WallpaperConfig, L: ClockLayout, w: number) {
-  const width = L.blockW || Math.min(w, L.s * 2.6);
+  const width = L.blockW || Math.min(w, L.s * (cfg.clock.seconds && cfg.clock.kind === 'digital' ? 3.8 : 2.6));
   const left = cfg.clock.align === 'left' ? L.anchorX : cfg.clock.align === 'right' ? L.anchorX - width : L.anchorX - width / 2;
   return { left, right: left + width, top: L.top, bottom: L.bottom };
 }

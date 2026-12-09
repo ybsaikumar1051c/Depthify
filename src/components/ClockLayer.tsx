@@ -10,7 +10,7 @@ const anchor = (a: Align) => (a === 'left' ? 'start' : a === 'right' ? 'end' : '
 /** Live clock strings from the native side (same code the wallpaper uses), refreshed on the minute / second. */
 export function useClockSnapshot(config: WallpaperConfig): ClockSnapshot {
   const [tick, setTick] = useState(0);
-  const perSecond = config.clock.kind === 'analog' && config.clock.seconds;
+  const perSecond = config.clock.seconds;
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
@@ -141,12 +141,12 @@ function StyledText(p: TextFx) {
 
 function FlipClock({ cfg, L, snap }: { cfg: WallpaperConfig; L: ClockLayout; snap: ClockSnapshot }) {
   const c = cfg.clock;
-  const digits = [snap.hours.padStart(2, '0'), snap.minutes];
+  const digits = c.seconds ? [snap.hours, snap.minutes, snap.seconds] : [snap.hours, snap.minutes];
   return (
     <>
       {digits.map((dg, i) => {
         const x0 = L.left + i * (L.cardW + L.cardGap);
-        const col = c.fill === 'duo' && i === 1 ? c.color2 : c.color;
+        const col = c.fill === 'duo' && i >= 1 ? c.color2 : c.color;
         return (
           <G key={i}>
             {c.shadow !== 'none' ? (
@@ -257,6 +257,10 @@ export function ClockLayer({
           <StyledText id={`${idPrefix}h`} {...fx} text={snap.hours} x={L.anchorX} y={L.baseline1} fill={c.fill === 'duo' ? 'solid' : c.fill} />
           <StyledText id={`${idPrefix}m`} {...fx} text={snap.minutes} x={L.anchorX} y={L.baseline2}
             color={c.fill === 'duo' ? c.color2 : c.color} fill={c.fill === 'duo' ? 'solid' : c.fill} />
+          {c.seconds ? (
+            <StyledText id={`${idPrefix}s`} {...fx} text={snap.seconds} x={L.anchorX} y={L.baseline3}
+              color={c.fill === 'duo' ? c.color2 : c.color} fill={c.fill === 'duo' ? 'solid' : c.fill} />
+          ) : null}
         </>
       );
       break;
@@ -266,13 +270,15 @@ export function ClockLayer({
     case 'analog':
       clock = <AnalogClock cfg={config} L={L} snap={snap} />;
       break;
-    default:
+    default: {
+      const secs = c.seconds ? (c.separator.trim() ? c.separator : ' ') + snap.seconds : '';
       clock =
         c.fill === 'duo' ? (
-          <StyledText id={`${idPrefix}t`} {...fx} text={snap.hours + c.separator} part2={snap.minutes} x={L.anchorX} y={L.baseline1} fill="solid" />
+          <StyledText id={`${idPrefix}t`} {...fx} text={snap.hours + c.separator} part2={snap.minutes + secs} x={L.anchorX} y={L.baseline1} fill="solid" />
         ) : (
-          <StyledText id={`${idPrefix}t`} {...fx} text={snap.hours + c.separator + snap.minutes} x={L.anchorX} y={L.baseline1} fill={c.fill} />
+          <StyledText id={`${idPrefix}t`} {...fx} text={snap.hours + c.separator + snap.minutes + secs} x={L.anchorX} y={L.baseline1} fill={c.fill} />
         );
+    }
   }
 
   const dateEl =

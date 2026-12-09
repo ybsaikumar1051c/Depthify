@@ -30,8 +30,11 @@ object LiveStore {
  * redraws immediately on TIME_TICK (every minute), manual time changes, time-zone / date / locale changes,
  * and when the screen turns on or the user unlocks. No app restart is ever needed.
  *
- * Frame pacing: ~45 fps only while visible with parallax on; otherwise once per minute
- * (or once per second for an analog clock with a seconds hand).
+ * Frame pacing: ~45 fps only while visible with parallax on; otherwise exactly on every new second
+ * (when seconds are shown) or every new minute. One Handler runnable only: every reschedule removes the old one.
+ *
+ * Wake animation: SCREEN_OFF arms it (clock held hidden), SCREEN_ON / becoming visible plays it once
+ * with a ValueAnimator (WakeAnimator), which draws the frames itself while it runs.
  */
 class DepthWallpaperService : WallpaperService() {
 
@@ -46,6 +49,7 @@ class DepthWallpaperService : WallpaperService() {
     private var tiltY = 0f
     private val tilt = TiltSensor(this@DepthWallpaperService) { x, y -> tiltX = x; tiltY = y }
     private var receiverRegistered = false
+    private val wake = WakeAnimator { drawFrame() }
 
     private val timeReceiver = object : BroadcastReceiver() {
       override fun onReceive(context: Context?, intent: Intent?) {
@@ -53,8 +57,19 @@ class DepthWallpaperService : WallpaperService() {
           // Make sure java.util picks up the new zone in this process.
           TimeZone.setDefault(null)
         }
-        if (intent?.action == Intent.ACTION_SCREEN_ON || intent?.action == Intent.ACTION_USER_PRESENT) {
-          reloadIfChanged()
+        when (intent?.action) {
+          Intent.ACTION_SCREEN_OFF -> {
+            renderer?.config?.let { wake.arm(it.anim) }
+            handler.removeCallbacks(frame)
+            handler.post { drawFrame() }
+            return
+          }
+          Intent.ACTION_SCREEN_ON -> {
+            reloadIfChanged()
+            // Power button: play the wake animation if the wallpaper is already on screen (lock screen).
+            if (visible && !wake.running) renderer?.config?.let { wake.play(it.anim) }
+          }
+          Intent.ACTION_USER_PRESENT -> reloadIfChanged()
         }
         // Redraw now and re-align the minute schedule to the (possibly new) wall clock.
         handler.removeCallbacks(frame)
@@ -64,13 +79,13 @@ class DepthWallpaperService : WallpaperService() {
 
     private val frame = object : Runnable {
       override fun run() {
-        drawFrame()
+        if (!wake.running) drawFrame() // while animating, the animator draws the frames
         if (!visible) return
         val cfg = renderer?.config
         val now = System.currentTimeMillis()
         val delay = when {
           cfg?.parallax == true -> 22L
-          cfg != null && cfg.clock.kind == ClockKind.ANALOG && cfg.clock.seconds -> 1000L - (now % 1000L) + 5L
+          cfg != null && cfg.clock.seconds -> 1000L - (now % 1000L) + 5L
           else -> 60_000L - (now % 60_000L) + 20L
         }
         handler.postDelayed(this, delay)
@@ -86,6 +101,7 @@ class DepthWallpaperService : WallpaperService() {
         addAction(Intent.ACTION_DATE_CHANGED)
         addAction(Intent.ACTION_LOCALE_CHANGED)
         addAction(Intent.ACTION_SCREEN_ON)
+        addAction(Intent.ACTION_SCREEN_OFF)
         addAction(Intent.ACTION_USER_PRESENT)
       }
       // System broadcasts only; NOT_EXPORTED keeps other apps from poking the receiver.
@@ -103,9 +119,12 @@ class DepthWallpaperService : WallpaperService() {
       if (isVisible) {
         reloadIfChanged()
         if (renderer?.config?.parallax == true) tilt.start()
+        // Screen was off (armed): now that we're actually on screen, play it.
+        if (wake.armed) renderer?.config?.let { wake.play(it.anim) }
         handler.post(frame)
       } else {
         tilt.stop()
+        if (wake.running) wake.cancel()
       }
     }
 
@@ -123,6 +142,7 @@ class DepthWallpaperService : WallpaperService() {
 
     override fun onDestroy() {
       handler.removeCallbacks(frame)
+      wake.cancel()
       tilt.stop()
       if (receiverRegistered) {
         runCatching { unregisterReceiver(timeReceiver) }
@@ -158,7 +178,7 @@ class DepthWallpaperService : WallpaperService() {
         if (r == null) {
           canvas.drawColor(android.graphics.Color.BLACK)
         } else {
-          r.draw(canvas, canvas.width, canvas.height, tiltX, tiltY, Date())
+          r.draw(canvas, canvas.width, canvas.height, tiltX, tiltY, Date(), true, wake.state)
         }
       } catch (_: Exception) {
         // never crash the wallpaper process

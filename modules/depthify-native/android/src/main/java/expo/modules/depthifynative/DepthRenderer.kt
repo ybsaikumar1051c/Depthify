@@ -37,7 +37,10 @@ class DepthRenderer(
   private val dimPaint = Paint()
   private val rect = RectF()
 
-  fun draw(canvas: Canvas, w: Int, h: Int, tiltX: Float, tiltY: Float, now: Date, drawClock: Boolean = true) {
+  fun draw(
+    canvas: Canvas, w: Int, h: Int, tiltX: Float, tiltY: Float, now: Date,
+    drawClock: Boolean = true, anim: AnimState? = null
+  ) {
     canvas.drawColor(Color.BLACK)
     val over = if (config.parallax) OVERSCAN else 1f
     val scale = max(w.toFloat() / background.width, h.toFloat() / background.height) * over
@@ -61,9 +64,11 @@ class DepthRenderer(
       dimPaint.color = Color.argb((config.dim * 255).toInt(), 0, 0, 0)
       canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), dimPaint)
     }
-    if (drawClock) clock.draw(canvas, w, h, config, now, sx * F_CLOCK, sy * F_CLOCK)
+    if (drawClock) clock.draw(canvas, w, h, config, now, sx * F_CLOCK, sy * F_CLOCK, 1f, anim)
     layer(subject, F_SUBJECT)
-    val front = 1f - config.clock.overlap
-    if (drawClock && front > 0.003f) clock.draw(canvas, w, h, config, now, sx * F_CLOCK, sy * F_CLOCK, front)
+    var front = 1f - config.clock.overlap
+    // "Depth reveal": the clock starts in front of the subject and sinks behind it.
+    if (anim != null && anim.clockType == "depth") front = max(front, AnimFx.depthFront(anim.clockT))
+    if (drawClock && front > 0.003f) clock.draw(canvas, w, h, config, now, sx * F_CLOCK, sy * F_CLOCK, front, anim)
   }
 }

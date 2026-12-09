@@ -8,7 +8,8 @@ Android app that turns a photo into a depth-effect wallpaper. The clock sits **b
 | AI subject cut-out (U²-Net portable, ONNX) | same |
 | Clock-behind-subject effect | `DepthRenderer.kt` (draw order: background → mid → **clock** → subject) |
 | 3D gyroscope parallax | `TiltSensor.kt` (Kotlin), `useTilt.ts` + `WallpaperPreview.tsx` |
-| Live wallpaper (clock synced to system time, time zone and date changes) | `DepthWallpaperService.kt`, `ClockRenderer.kt` |
+| Live wallpaper (clock with seconds, synced to system time, time zone and date changes) | `DepthWallpaperService.kt`, `ClockRenderer.kt` |
+| 20 wake-up animations on power-button wake (clock and date animate separately, random mode, in-app preview) | `WakeAnimation.kt` (ValueAnimator), `DepthPreviewView.kt`, `src/animations.ts` |
 | Drag / pinch / twist the clock and date, alignment, no-overlap snapping | `WallpaperPreview.tsx`, `src/clockLayout.ts` ⇄ `ClockLayout` in `ClockRenderer.kt` |
 | Manual brush / erase / undo | `WallpaperPreview.tsx` (touch) → `DepthPipeline.applyStrokes` |
 | 19 clock styles (digital, tall, glass, vertical, neon, luxury, gradient, two-tone, outline, flip, analog…), 16 fonts | `src/clockStyles.ts`, `src/fonts.ts` ⇄ `Fonts.kt`, `ClockRenderer.kt` |

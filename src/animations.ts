@@ -1,0 +1,23 @@
+// Wake-up animations. Mirror of AnimIds.ALL in WakeAnimation.kt (the effects themselves are drawn natively).
+export const ANIMATIONS: { id: string; label: string }[] = [
+  { id: 'fade', label: 'Fade' },
+  { id: 'zoom', label: 'Zoom' },
+  { id: 'slideUp', label: 'Slide up' },
+  { id: 'slideDown', label: 'Slide down' },
+  { id: 'flip', label: 'Flip' },
+  { id: 'blur', label: 'Blur reveal' },
+  { id: 'glitch', label: 'Glitch' },
+  { id: 'particle', label: 'Particles' },
+  { id: 'neon', label: 'Neon glow' },
+  { id: 'ripple', label: 'Ripple' },
+  { id: 'rotate3d', label: '3D rotate' },
+  { id: 'bounce', label: 'Bounce' },
+  { id: 'typewriter', label: 'Typewriter' },
+  { id: 'cinematic', label: 'Cinematic' },
+  { id: 'depth', label: 'Depth reveal' },
+  { id: 'shutter', label: 'Shutter' },
+  { id: 'liquid', label: 'Liquid' },
+  { id: 'elastic', label: 'Elastic' },
+  { id: 'sweep', label: 'Light sweep' },
+  { id: 'matrix', label: 'Matrix' },
+];

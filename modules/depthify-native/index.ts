@@ -1,4 +1,6 @@
-import { NativeModule, requireNativeModule } from 'expo-modules-core';
+import type React from 'react';
+import type { ViewProps } from 'react-native';
+import { NativeModule, requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
 
 export type TiltEvent = { x: number; y: number };
 
@@ -79,12 +81,25 @@ export type DateConfig = {
   align: Align;
 };
 
+/** Wake-up animation (played when the screen turns on). Mirror of AnimConfig in WallpaperConfig.kt. */
+export type AnimConfig = {
+  enabled: boolean;
+  clock: string;
+  date: string;
+  /** ms */
+  duration: number;
+  /** ms the date starts after the clock */
+  dateDelay: number;
+  random: boolean;
+};
+
 export type InfoConfig = { battery: boolean; alarm: boolean; dayProgress: boolean; greeting: boolean };
 
 export type WallpaperConfig = {
   clock: ClockConfig;
   date: DateConfig;
   info: InfoConfig;
+  anim: AnimConfig;
   parallax: { enabled: boolean; strength: number };
   dim: number;
 };
@@ -92,6 +107,7 @@ export type WallpaperConfig = {
 export type ClockSnapshot = {
   hours: string;
   minutes: string;
+  seconds: string;
   h24: number;
   minute: number;
   second: number;
@@ -129,6 +145,11 @@ declare class DepthifyNativeModule extends NativeModule<Events> {
 }
 
 const Native = requireNativeModule<DepthifyNativeModule>('DepthifyNative');
+
+/** Native preview drawn by the wallpaper's own renderer (exact wake animations). */
+export const DepthPreview: React.ComponentType<
+  ViewProps & { layersJson: string; configJson: string; playToken: number }
+> = requireNativeViewManager('DepthifyNative');
 
 export const fileUri = (path: string) => (path.startsWith('file://') ? path : `file://${path}`);
 
