@@ -208,6 +208,26 @@ export function EditorScreen({
         },
       ]
     );
+  const sameOnAod = () =>
+    Alert.alert(
+      'Lock screen + AOD',
+      "Your lock screen becomes this scene as a picture, so Samsung can show it on the Always On Display too. " +
+        "Both use Samsung's clock, which always shows the right time. The Depthify clock, wake animation and 3D motion " +
+        "stay on your home screen (if Depthify is live there).\n\nThen check: Settings → Lock screen and AOD → " +
+        "Always On Display → Show lock screen wallpaper = On.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Apply',
+          onPress: () =>
+            run('aodsync', async () => {
+              await Depthify.setStaticWallpaper(await renderPng(false), 'lock');
+              setLiveActive(Depthify.isLiveWallpaperActive());
+              Alert.alert('Done', 'Lock screen and AOD now use this wallpaper with the real-time clock.');
+            }),
+        },
+      ]
+    );
   const saveAod = () =>
     run('aod', async () => {
       await Depthify.saveToGallery(await Depthify.renderAodImage(foreground));
@@ -577,11 +597,17 @@ export function EditorScreen({
                 onPress={() => run('live', async () => { await Depthify.applyLiveWallpaper(layers, config, true); })} />
             ) : null}
             <Label text="Always On Display" />
+            <Button variant="ghost" title="Same wallpaper on lock screen + AOD" onPress={sameOnAod} loading={busy === 'aodsync'} />
+            <Text style={s.small}>
+              Android only lets the phone maker draw on the AOD, never an app. Samsung's AOD can show your lock-screen
+              wallpaper ("Show lock screen wallpaper") with its own always-correct clock, but only when the lock screen is a
+              picture. This puts this exact scene on the lock screen as a picture, so lock screen and AOD match, with Samsung's
+              real-time clock. Your home screen keeps the live Depthify wallpaper.
+            </Text>
             <Button variant="ghost" title="Save AOD image (your cut-out on black)" onPress={saveAod} loading={busy === 'aod'} />
             <Text style={s.small}>
-              Android doesn't let apps draw on the Always On Display. Set this image in Samsung's AOD instead: Settings →
-              Lock screen and AOD → Always On Display → Clock style → Image. With "Tap to show", tap once for the AOD; tap
-              again and the lock screen opens and plays your wake animation.
+              Or keep Depthify live on the lock screen and use this image in Always On Display → Clock style → Image. Tapping
+              the AOD opens the lock screen and plays your wake animation.
             </Text>
             <Label text="Still image (no clock)" />
             <Row>
