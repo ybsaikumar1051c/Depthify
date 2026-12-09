@@ -144,6 +144,7 @@ declare class DepthifyNativeModule extends NativeModule<Events> {
   saveToGallery(path: string): Promise<string>;
   setStaticWallpaper(path: string, target: 'home' | 'lock' | 'both'): Promise<boolean>;
   applyLiveWallpaper(layersJson: string, configJson: string, forcePicker: boolean): Promise<{ openedPicker: boolean }>;
+  syncLive(layersJson: string, configJson: string): Promise<boolean>;
   renderAodImage(foregroundPath: string): Promise<string>;
   getRotation(): string | null;
   setRotation(projectsJson: string, intervalMinutes: number): Promise<boolean>;
@@ -191,6 +192,8 @@ export const Depthify = {
   saveToGallery: (path: string) => Native.saveToGallery(path),
   setStaticWallpaper: (path: string, target: 'home' | 'lock' | 'both') => Native.setStaticWallpaper(path, target),
   /** forcePicker: open the system screen even if Depthify is already live (e.g. to add the home screen). */
+  /** If this wallpaper is the live one, push its current settings to the lock screen. */
+  syncLive: (layers: Layers, config: WallpaperConfig) => Native.syncLive(JSON.stringify(layers), JSON.stringify(config)),
   applyLiveWallpaper: (layers: Layers, config: WallpaperConfig, forcePicker = false) =>
     Native.applyLiveWallpaper(JSON.stringify(layers), JSON.stringify(config), forcePicker),
   renderAodImage: (foregroundPath: string) => Native.renderAodImage(foregroundPath),

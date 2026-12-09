@@ -52,6 +52,7 @@ object Rotation {
     copyOrDelete(result.optString("mid"), LiveStore.mid(ctx))
     copyOrDelete(st.optString("foreground", result.optString("foreground")), LiveStore.subject(ctx))
     LiveStore.config(ctx).writeText((st.optJSONObject("config") ?: JSONObject()).toString())
+    LiveStore.markSource(ctx, result.getString("source"), st.optString("foreground", result.optString("foreground")))
     true
   }.getOrDefault(false)
 

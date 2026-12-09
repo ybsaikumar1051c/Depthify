@@ -23,6 +23,28 @@ object LiveStore {
   fun mid(context: Context) = File(dir(context), "mid.png")
   fun subject(context: Context) = File(dir(context), "subject.png")
   fun config(context: Context) = File(dir(context), "config.json")
+
+  /** Which saved wallpaper (its source photo) and subject cut-out the live wallpaper was made from. */
+  private fun sourceFile(context: Context) = File(dir(context), "source.txt")
+  private fun norm(path: String) = runCatching { File(ImageIO.toPath(path)).canonicalPath }.getOrDefault(path)
+
+  fun markSource(context: Context, source: String, subject: String) {
+    runCatching { sourceFile(context).writeText(norm(source) + "\n" + subject) }
+  }
+
+  fun isSource(context: Context, source: String): Boolean = runCatching {
+    val f = sourceFile(context)
+    if (f.exists()) return@runCatching f.readLines().firstOrNull() == norm(source)
+    // Set live by an older version (no record yet): recognise it by its photo, once.
+    val live = background(context)
+    val src = File(norm(source))
+    val same = live.exists() && src.exists() && live.length() == src.length() && live.readBytes().contentEquals(src.readBytes())
+    if (same) markSource(context, source, "")
+    same
+  }.getOrDefault(false)
+
+  fun subjectSource(context: Context): String =
+    runCatching { sourceFile(context).readLines().getOrNull(1) ?: "" }.getOrDefault("")
 }
 
 /**

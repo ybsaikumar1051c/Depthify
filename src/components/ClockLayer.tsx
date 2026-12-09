@@ -7,6 +7,28 @@ import { fontMetrics, fontProps } from '../fonts';
 
 const anchor = (a: Align) => (a === 'left' ? 'start' : a === 'right' ? 'end' : 'middle') as 'start' | 'middle' | 'end';
 
+/** x of every glyph, measured by the native Paint (identical to the wallpaper), memoised. */
+const glyphCache = new Map<string, number[]>();
+function glyphPositions(text: string, x: number, fontId: string, size: number, ls: number, align: Align): number[] {
+  const key = `${fontId}|${size.toFixed(2)}|${ls}|${text}`;
+  let rel = glyphCache.get(key);
+  if (!rel) {
+    const chars = Array.from(text);
+    rel = [];
+    let prefix = '';
+    for (const ch of chars) {
+      rel.push(prefix ? Depthify.measureText(fontId, size, ls, prefix) : 0);
+      prefix += ch;
+    }
+    rel.push(Depthify.measureText(fontId, size, ls, text)); // total width last
+    if (glyphCache.size > 400) glyphCache.clear();
+    glyphCache.set(key, rel);
+  }
+  const total = rel[rel.length - 1];
+  const start = align === 'left' ? x : align === 'right' ? x - total : x - total / 2;
+  return rel.slice(0, -1).map((v) => start + v);
+}
+
 /** Live clock strings from the native side (same code the wallpaper uses), refreshed on the minute / second. */
 export function useClockSnapshot(config: WallpaperConfig): ClockSnapshot {
   const [tick, setTick] = useState(0);
@@ -56,13 +78,21 @@ type TextFx = {
 function StyledText(p: TextFx) {
   const fp = fontProps(p.fontId);
   const m = fontMetrics(p.fontId);
-  const common = {
-    x: p.x,
-    fontSize: p.size,
-    letterSpacing: p.letterSpacing * p.size,
-    textAnchor: anchor(p.align),
-    ...fp,
-  };
+  // Letter spacing: react-native-svg spaces glyphs differently from the wallpaper renderer, so with spacing
+  // every glyph is placed at the x the native Paint (same as the lock screen) gives it.
+  const glyphX = p.part2 === undefined && p.letterSpacing !== 0 && p.text.length > 1
+    ? glyphPositions(p.text, p.x, p.fontId, p.size, p.letterSpacing, p.align)
+    : null;
+  const common = glyphX
+    ? { x: glyphX, fontSize: p.size, textAnchor: 'start' as const, ...fp }
+    : {
+        x: p.x,
+        fontSize: p.size,
+        letterSpacing: p.letterSpacing * p.size,
+        textAnchor: anchor(p.align),
+        ...fp,
+      };
+  const shiftX = (dx: number) => (glyphX ? glyphX.map((v) => v + dx) : p.x + dx);
   const content = (fill?: string) =>
     p.part2 !== undefined ? (
       <>
@@ -95,7 +125,7 @@ function StyledText(p: TextFx) {
     const op = strong ? 0.45 : 0.16;
     [-spread, 0, spread].forEach((dx, i) =>
       layers.push(
-        <SvgText key={`s${i}`} y={p.y + dy} {...common} x={p.x + dx} fill="#000" fillOpacity={op}
+        <SvgText key={`s${i}`} y={p.y + dy} {...common} x={shiftX(dx)} fill="#000" fillOpacity={op}
           stroke={p.outline ? '#000' : undefined} strokeOpacity={op} strokeWidth={p.outline ? p.size * 0.022 : 0}>
           {content('#000')}
         </SvgText>

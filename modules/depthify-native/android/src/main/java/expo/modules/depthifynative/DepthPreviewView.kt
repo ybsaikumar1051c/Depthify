@@ -68,7 +68,9 @@ class DepthPreviewView(context: Context, appContext: AppContext) : ExpoView(cont
   fun setPlayToken(token: Int) {
     if (token == playToken) return
     playToken = token
-    if (token > 0) wake.play(config.anim.copy(enabled = true), scene = false)
+    // Posted: a chip tap changes the animation and the token together, and the props can arrive in any
+    // order. Playing after this batch of props makes it always play the animation just chosen.
+    if (token > 0) main.post { if (playToken == token) wake.play(config.anim.copy(enabled = true), scene = false) }
   }
 
   override fun onAttachedToWindow() {

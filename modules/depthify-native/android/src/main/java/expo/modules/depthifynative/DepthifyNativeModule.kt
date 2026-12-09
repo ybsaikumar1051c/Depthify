@@ -270,6 +270,7 @@ class DepthifyNativeModule : Module() {
       copyOrDelete(layers.optString("mid"), LiveStore.mid(ctx))
       copyOrDelete(layers.optString("foreground"), LiveStore.subject(ctx))
       LiveStore.config(ctx).writeText(configJson)
+      LiveStore.markSource(ctx, layers.getString("source"), layers.optString("foreground"))
 
       // Already the active wallpaper: the service reloads the new files next time it becomes visible.
       val alreadyActive = isLiveActive(ctx) && !forcePicker
@@ -288,6 +289,25 @@ class DepthifyNativeModule : Module() {
     }
 
     Function("isLiveWallpaperActive") { isLiveActive(context) }
+
+    /**
+     * Editor autosave: when the wallpaper being edited is the one the live wallpaper shows, its new settings
+     * (and brushed subject) go to the lock screen straight away, no "Update" needed. Returns true if synced.
+     */
+    AsyncFunction("syncLive") { layersJson: String, configJson: String ->
+      val ctx = context
+      val layers = JSONObject(layersJson)
+      val source = layers.getString("source")
+      if (!LiveStore.isSource(ctx, source) || !isLiveActive(ctx)) return@AsyncFunction false
+      val fg = layers.optString("foreground")
+      if (fg.isNotBlank() && fg != LiveStore.subjectSource(ctx)) {
+        copyOrDelete(fg, LiveStore.subject(ctx))
+        LiveStore.markSource(ctx, source, fg)
+      }
+      val f = LiveStore.config(ctx)
+      if (!f.exists() || f.readText() != configJson) f.writeText(configJson)
+      true
+    }
 
     // ---- Gyroscope ----
     Function("startTilt") {

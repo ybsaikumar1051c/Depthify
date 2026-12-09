@@ -101,6 +101,8 @@ export function EditorScreen({
     saveTimer.current = setTimeout(() => {
       const state: ProjectState = { v: 1, result: project, mask, foreground, config };
       Depthify.saveProjectState(project.projectDir, state).catch(() => {});
+      // the lock screen follows every change when this is the live wallpaper
+      Depthify.syncLive({ source: project.source, mid: project.mid, foreground }, config).catch(() => {});
     }, 600);
     return () => clearTimeout(saveTimer.current);
   }, [config, mask, foreground, project]);
@@ -488,19 +490,22 @@ export function EditorScreen({
           <>
             <Button title="▶  Play animation" onPress={() => setPlayToken((n) => n + 1)} />
             <Toggle label="Animate when the screen turns on" value={config.anim.enabled} onChange={(v) => setAnim({ enabled: v }, false)} />
-            <Toggle label="Random animation every time" value={config.anim.random} onChange={(v) => setAnim({ random: v })} />
+            {!config.anim.enabled ? (
+              <Text style={s.small}>Off: the lock screen shows the clock without an animation. Pick an animation below to turn it on.</Text>
+            ) : null}
+            <Toggle label="Random animation every time" value={config.anim.random} onChange={(v) => setAnim(v ? { random: v, enabled: true } : { random: v })} />
             {!config.anim.random ? (
               <>
                 <Label text="Clock animation" />
                 <Row>
                   {ANIMATIONS.map((a) => (
-                    <Chip key={a.id} label={a.label} active={config.anim.clock === a.id} onPress={() => setAnim({ clock: a.id })} />
+                    <Chip key={a.id} label={a.label} active={config.anim.clock === a.id} onPress={() => setAnim({ clock: a.id, enabled: true })} />
                   ))}
                 </Row>
                 <Label text="Date animation" />
                 <Row>
                   {ANIMATIONS.filter((a) => a.id !== 'depth').map((a) => (
-                    <Chip key={a.id} label={a.label} active={config.anim.date === a.id} onPress={() => setAnim({ date: a.id })} />
+                    <Chip key={a.id} label={a.label} active={config.anim.date === a.id} onPress={() => setAnim({ date: a.id, enabled: true })} />
                   ))}
                 </Row>
               </>
