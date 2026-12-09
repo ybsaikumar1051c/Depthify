@@ -8,6 +8,9 @@ Android app that turns a photo into a depth-effect wallpaper. The clock sits **b
 | AI subject cut-out (U²-Net portable, ONNX) | same |
 | Clock-behind-subject effect | `DepthRenderer.kt` (draw order: background → mid → **clock** → subject) |
 | 3D gyroscope parallax | `TiltSensor.kt` (Kotlin), `useTilt.ts` + `WallpaperPreview.tsx` |
+| Touch / home-page parallax, background blur, subject shadow, 3D zoom on wake | `DepthWallpaperService.kt`, `DepthRenderer.kt`, `Blur.kt` |
+| Auto-change wallpaper (every lock / hourly / daily) | `Rotation.kt`, `HomeScreen.tsx` |
+| Always-On Display image export (Samsung AOD → Image) | `renderAodImage` in `DepthifyNativeModule.kt` |
 | Live wallpaper (clock with seconds, synced to system time, time zone and date changes) | `DepthWallpaperService.kt`, `ClockRenderer.kt` |
 | 20 wake-up animations on power-button wake (clock and date animate separately, random mode, in-app preview) | `WakeAnimation.kt` (ValueAnimator), `DepthPreviewView.kt`, `src/animations.ts` |
 | Drag / pinch / twist the clock and date, alignment, no-overlap snapping | `WallpaperPreview.tsx`, `src/clockLayout.ts` ⇄ `ClockLayout` in `ClockRenderer.kt` |
@@ -153,6 +156,7 @@ To swap in a stronger model, such as Depth Anything V2 Small ONNX (Apache-2.0), 
 
 ## 6. Known limits / next steps
 
+- **Always-On Display:** apps cannot draw on the AOD. Depthify exports an AOD image instead; tapping the AOD opens the lock screen, which plays the wake animation.
 - **Lock screen clock:** Android doesn't let apps hide the system lock-screen clock. The ticking clock behind the subject works best on the home screen, or on lock screens that let you choose a minimal clock.
 - Parallax uses 3 layers, 2.5D, without inpainting. At high strength you can see a faint edge "ghost" behind the subject. Next step: an OpenGL ES depth-displacement shader with background inpainting (for example LaMa ONNX).
 - Static images can't tick. That is why static home/lock exports leave the clock out by default; only the live wallpaper keeps the right time.

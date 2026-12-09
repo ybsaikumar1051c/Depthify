@@ -66,7 +66,7 @@ class DepthPreviewView(context: Context, appContext: AppContext) : ExpoView(cont
   fun setPlayToken(token: Int) {
     if (token == playToken) return
     playToken = token
-    if (token > 0) wake.play(config.anim.copy(enabled = true))
+    if (token > 0) wake.play(config.anim.copy(enabled = true), scene = true)
   }
 
   override fun onAttachedToWindow() {

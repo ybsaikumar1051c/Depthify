@@ -189,12 +189,13 @@ export function WallpaperPreview(props: Props) {
       ) : (
         <>
           <Animated.View style={[StyleSheet.absoluteFill, move(LAYER_FACTOR.background)]}>
-            <Image source={{ uri: fileUri(layers.source) }} style={[imgStyle, mode === 'mask' && { opacity: 0.28 }]} />
+            <Image source={{ uri: fileUri(layers.source) }} style={[imgStyle, mode === 'mask' && { opacity: 0.28 }]}
+              blurRadius={mode === 'wallpaper' ? config.depth.blur * 18 : 0} />
           </Animated.View>
 
           {mode === 'wallpaper' && layers.mid ? (
             <Animated.View style={[StyleSheet.absoluteFill, move(LAYER_FACTOR.mid)]}>
-              <Image source={{ uri: fileUri(layers.mid) }} style={imgStyle} />
+              <Image source={{ uri: fileUri(layers.mid) }} style={imgStyle} blurRadius={config.depth.blur * 9} />
             </Animated.View>
           ) : null}
 
@@ -205,6 +206,13 @@ export function WallpaperPreview(props: Props) {
           {mode === 'wallpaper' ? (
             <Animated.View style={[StyleSheet.absoluteFill, move(LAYER_FACTOR.clock)]} pointerEvents="none">
               <ClockLayer config={config} width={width} height={height} idPrefix="b" />
+            </Animated.View>
+          ) : null}
+
+          {mode === 'wallpaper' && layers.foreground && config.depth.shadow > 0.01 ? (
+            <Animated.View style={[StyleSheet.absoluteFill, move(LAYER_FACTOR.subject)]} pointerEvents="none">
+              <Image source={{ uri: fileUri(layers.foreground) }} blurRadius={6} tintColor="#000"
+                style={[imgStyle, { left: left + width * 0.012, top: top + width * 0.022, opacity: config.depth.shadow * 0.78 }]} />
             </Animated.View>
           ) : null}
 

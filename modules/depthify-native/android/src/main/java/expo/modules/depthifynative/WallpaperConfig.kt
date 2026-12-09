@@ -82,6 +82,16 @@ data class AnimConfig(
   val random: Boolean = false
 )
 
+/** Phase 3 depth effects. */
+data class DepthFx(
+  /** background blur 0..1 (the middle layer gets half), subject stays sharp: portrait look */
+  val blur: Float = 0f,
+  /** soft shadow of the subject falling on the clock 0..1 */
+  val shadow: Float = 0f,
+  /** 3D dolly-zoom when the screen wakes 0..1 */
+  val zoom: Float = 0.5f
+)
+
 data class WallpaperConfig(
   val clock: ClockConfig = ClockConfig(),
   val date: DateConfig = DateConfig(),
@@ -89,6 +99,9 @@ data class WallpaperConfig(
   val anim: AnimConfig = AnimConfig(),
   val parallax: Boolean = true,
   val parallaxStrength: Float = 1f,
+  /** drag on the home screen / home-page swipes move the layers too */
+  val touchParallax: Boolean = true,
+  val depth: DepthFx = DepthFx(),
   val dim: Float = 0f,
   /** Photo framing: zoom (1 = fill the screen) and offset as fractions of the screen. */
   val imageScale: Float = 1f,
@@ -176,6 +189,14 @@ data class WallpaperConfig(
         ),
         parallax = p.optBoolean("enabled", true),
         parallaxStrength = p.f("strength", 1f, 0f, 2f),
+        touchParallax = p.optBoolean("touch", true),
+        depth = (o.optJSONObject("depth") ?: JSONObject()).let { dp ->
+          DepthFx(
+            blur = dp.f("blur", 0f, 0f, 1f),
+            shadow = dp.f("shadow", 0f, 0f, 1f),
+            zoom = dp.f("zoom", 0.5f, 0f, 1f)
+          )
+        },
         dim = o.f("dim", 0f, 0f, 0.8f),
         imageScale = (o.optJSONObject("image") ?: JSONObject()).f("scale", 1f, 0.4f, 5f),
         imageX = (o.optJSONObject("image") ?: JSONObject()).f("x", 0f, -2f, 2f),

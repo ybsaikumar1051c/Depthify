@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Depthify, fileUri, type ProcessResult, type SavedProject } from '../../modules/depthify-native';
 import { normalizeConfig } from '../clockStyles';
-import { Button } from '../components/ui';
+import { Button, Chip, Row } from '../components/ui';
 import type { ProjectState } from './EditorScreen';
 import { colors, space } from '../theme';
 
@@ -23,6 +23,22 @@ export function HomeScreen({
     }
   });
 
+  // Auto-change wallpaper: cycles through all saved wallpapers (the live wallpaper does the switching).
+  const ROTATION = [
+    { label: 'Off', minutes: -1 },
+    { label: 'Every lock', minutes: 0 },
+    { label: 'Hourly', minutes: 60 },
+    { label: 'Daily', minutes: 1440 },
+  ];
+  const [rotation, setRotationState] = useState(() => Depthify.getRotation()?.interval ?? -1);
+  const chooseRotation = async (minutes: number) => {
+    const ok = await Depthify.setRotation(saved.map((p) => p.projectDir), minutes).catch(() => false);
+    setRotationState(ok ? minutes : -1);
+    if (ok && !Depthify.isLiveWallpaperActive()) {
+      Alert.alert('One more step', 'Open any wallpaper → Export → Set as live wallpaper. Auto-change works with the live wallpaper.');
+    }
+  };
+
   const openSaved = (p: SavedProject) => {
     try {
       const raw = Depthify.loadProjectState(p.projectDir);
@@ -42,7 +58,12 @@ export function HomeScreen({
         style: 'destructive',
         onPress: async () => {
           await Depthify.deleteProject(p.projectDir).catch(() => {});
-          setSaved((list) => list.filter((x) => x.projectDir !== p.projectDir));
+          const rest = saved.filter((x) => x.projectDir !== p.projectDir);
+          setSaved(rest);
+          if (rotation >= 0) {
+            const ok = await Depthify.setRotation(rest.map((x) => x.projectDir), rotation).catch(() => false);
+            if (!ok) setRotationState(-1);
+          }
         },
       },
     ]);
@@ -69,7 +90,7 @@ export function HomeScreen({
   };
 
   return (
-    <View style={s.root}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={s.root}>
       <View style={s.hero}>
         <Text style={s.logo}>Depthify</Text>
         <Text style={s.tag}>AI depth wallpapers. Clock behind your subject. Real 3D parallax.</Text>
@@ -102,9 +123,20 @@ export function HomeScreen({
             ))}
           </ScrollView>
           <Text style={s.note}>Tap to edit · long-press to delete</Text>
+          {saved.length >= 2 ? (
+            <>
+              <Text style={[s.cardTitle, { marginTop: space(5) }]}>Auto-change wallpaper</Text>
+              <Row>
+                {ROTATION.map((r) => (
+                  <Chip key={r.label} label={r.label} active={rotation === r.minutes} onPress={() => chooseRotation(r.minutes)} />
+                ))}
+              </Row>
+              <Text style={s.note}>Cycles through all your saved wallpapers while the screen is off.</Text>
+            </>
+          ) : null}
         </View>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -119,7 +151,7 @@ function ModelRow({ label, ok }: { label: string; ok: boolean }) {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, padding: space(6), justifyContent: 'center' },
+  root: { flexGrow: 1, padding: space(6), justifyContent: 'center' },
   hero: { marginBottom: space(10) },
   logo: { color: colors.text, fontSize: 52, fontFamily: 'sans-serif-thin', letterSpacing: -1.5 },
   tag: { color: colors.textDim, fontSize: 15, marginTop: space(2), lineHeight: 22 },

@@ -208,6 +208,11 @@ export function EditorScreen({
         },
       ]
     );
+  const saveAod = () =>
+    run('aod', async () => {
+      await Depthify.saveToGallery(await Depthify.renderAodImage(foreground));
+      Alert.alert('Saved', 'AOD image saved to Pictures/Depthify. Pick it in Always On Display → Clock style → Image.');
+    });
   const setLive = () =>
     run('live', async () => {
       const res = await Depthify.applyLiveWallpaper(layers, config);
@@ -531,9 +536,26 @@ export function EditorScreen({
           <>
             <Toggle label="3D parallax (gyroscope)" value={config.parallax.enabled}
               onChange={(v) => setConfig((x) => ({ ...x, parallax: { ...x.parallax, enabled: v } }))} />
-            <Slider label="Strength" value={config.parallax.strength} min={0.2} max={2} format={(v) => `${v.toFixed(1)}×`}
-              onChange={(v) => setConfig((x) => ({ ...x, parallax: { ...x.parallax, strength: v } }))} />
-            <Text style={s.help}>Tilt your phone to preview. Near layers move more than far ones.</Text>
+            {config.parallax.enabled ? (
+              <>
+                <Slider label="Strength" value={config.parallax.strength} min={0.2} max={2} format={(v) => `${v.toFixed(1)}×`}
+                  onChange={(v) => setConfig((x) => ({ ...x, parallax: { ...x.parallax, strength: v } }))} />
+                <Toggle label="Touch parallax (drag & home-page swipes)" value={config.parallax.touch}
+                  onChange={(v) => setConfig((x) => ({ ...x, parallax: { ...x.parallax, touch: v } }))} />
+              </>
+            ) : null}
+            <Label text="Depth" />
+            <Slider label="Background blur" value={config.depth.blur} min={0} max={1} format={pct}
+              onChange={(v) => setConfig((x) => ({ ...x, depth: { ...x.depth, blur: v } }))} />
+            <Slider label="Subject shadow" value={config.depth.shadow} min={0} max={1} format={pct}
+              onChange={(v) => setConfig((x) => ({ ...x, depth: { ...x.depth, shadow: v } }))} />
+            <Slider label="3D zoom on wake" value={config.depth.zoom} min={0} max={1} format={pct}
+              onChange={(v) => setConfig((x) => ({ ...x, depth: { ...x.depth, zoom: v } }))} />
+            <Text style={s.help}>
+              Tilt your phone to preview: near layers move more than far ones. Blur keeps your subject sharp like a portrait
+              photo; the shadow falls on the clock behind you. See the 3D zoom in the Wake animation tab (▶ Play).
+              Touch parallax works on the home screen (the lock screen keeps touches for itself).
+            </Text>
           </>
         )}
 
@@ -549,6 +571,17 @@ export function EditorScreen({
             <Text style={s.small}>
               Only the live wallpaper has a real clock: it ticks every second, follows time and time-zone changes, and plays
               the wake animation. In the system screen choose "Home and lock screens".
+            </Text>
+            {liveActive ? (
+              <Button variant="ghost" title="Choose screens again (home / lock / both)"
+                onPress={() => run('live', async () => { await Depthify.applyLiveWallpaper(layers, config, true); })} />
+            ) : null}
+            <Label text="Always On Display" />
+            <Button variant="ghost" title="Save AOD image (your cut-out on black)" onPress={saveAod} loading={busy === 'aod'} />
+            <Text style={s.small}>
+              Android doesn't let apps draw on the Always On Display. Set this image in Samsung's AOD instead: Settings →
+              Lock screen and AOD → Always On Display → Clock style → Image. With "Tap to show", tap once for the AOD; tap
+              again and the lock screen opens and plays your wake animation.
             </Text>
             <Label text="Still image (no clock)" />
             <Row>

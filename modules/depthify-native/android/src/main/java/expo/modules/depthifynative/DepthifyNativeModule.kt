@@ -183,6 +183,53 @@ class DepthifyNativeModule : Module() {
       file.absolutePath
     }
 
+    /**
+     * Always-On Display image: the subject cut-out alone on black, cropped around it, for Samsung's
+     * AOD "Image" clock style (apps can't draw on the AOD themselves).
+     */
+    AsyncFunction("renderAodImage") { foregroundPath: String ->
+      val fg = ImageIO.load(foregroundPath)
+      // bounds of the visible subject
+      val w = fg.width; val h = fg.height
+      val px = IntArray(w * h)
+      fg.getPixels(px, 0, w, 0, 0, w, h)
+      var l = w; var t = h; var r = -1; var b = -1
+      for (y in 0 until h) for (x in 0 until w) {
+        if ((px[y * w + x] ushr 24) > 40) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y }
+      }
+      require(r > l && b > t) { "No subject found in this photo" }
+      val pad = ((r - l).coerceAtLeast(b - t) * 0.06f).toInt()
+      val side = maxOf(r - l, b - t) + pad * 2
+      val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+      val c = Canvas(out)
+      c.drawColor(android.graphics.Color.BLACK)
+      c.drawBitmap(fg, (side - (r - l)) / 2f - l, (side - (b - t)) / 2f - t, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+      val file = File(context.cacheDir, "depthify_aod_${System.currentTimeMillis()}.png")
+      ImageIO.savePng(out, file)
+      out.recycle()
+      file.absolutePath
+    }
+
+    /** Auto-change wallpaper settings (see Rotation.kt). */
+    Function("getRotation") {
+      val f = Rotation.file(context)
+      if (f.exists()) f.readText() else null
+    }
+
+    AsyncFunction("setRotation") { projectsJson: String, intervalMinutes: Int ->
+      val root = File(context.filesDir, "depthify/projects").canonicalFile
+      val arr = org.json.JSONArray(projectsJson)
+      val clean = org.json.JSONArray()
+      for (i in 0 until arr.length()) {
+        val d = File(ImageIO.toPath(arr.optString(i))).canonicalFile
+        if (d.parentFile == root && d.isDirectory) clean.put(d.absolutePath)
+      }
+      val f = Rotation.file(context)
+      if (clean.length() < 2 || intervalMinutes < 0) { f.delete(); return@AsyncFunction false }
+      f.writeText(JSONObject().put("projects", clean).put("interval", intervalMinutes).put("index", -1).put("last", System.currentTimeMillis()).toString())
+      true
+    }
+
     AsyncFunction("saveToGallery") { path: String ->
       val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, "Depthify_${System.currentTimeMillis()}.png")
@@ -216,7 +263,7 @@ class DepthifyNativeModule : Module() {
 
     // ---- Live wallpaper ----
     /** Copies layers + config for the service, then opens the system preview if it is not active yet. */
-    AsyncFunction("applyLiveWallpaper") { layersJson: String, configJson: String ->
+    AsyncFunction("applyLiveWallpaper") { layersJson: String, configJson: String, forcePicker: Boolean ->
       val ctx = context
       val layers = JSONObject(layersJson)
       File(ImageIO.toPath(layers.getString("source"))).copyTo(LiveStore.background(ctx), overwrite = true)
@@ -225,7 +272,7 @@ class DepthifyNativeModule : Module() {
       LiveStore.config(ctx).writeText(configJson)
 
       // Already the active wallpaper: the service reloads the new files next time it becomes visible.
-      val alreadyActive = isLiveActive(ctx)
+      val alreadyActive = isLiveActive(ctx) && !forcePicker
       if (!alreadyActive) {
         val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
           putExtra(
@@ -284,6 +331,12 @@ class DepthifyNativeModule : Module() {
     else dest.delete()
   }
 
-  private fun isLiveActive(ctx: Context): Boolean =
-    WallpaperManager.getInstance(ctx).wallpaperInfo?.serviceName == DepthWallpaperService::class.java.name
+  /** Depthify is the live wallpaper on the home screen or (Android 14+, e.g. One UI) the lock screen only. */
+  private fun isLiveActive(ctx: Context): Boolean {
+    val wm = WallpaperManager.getInstance(ctx)
+    val name = DepthWallpaperService::class.java.name
+    if (wm.wallpaperInfo?.serviceName == name) return true
+    return Build.VERSION.SDK_INT >= 34 &&
+      runCatching { wm.getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.serviceName == name }.getOrDefault(false)
+  }
 }

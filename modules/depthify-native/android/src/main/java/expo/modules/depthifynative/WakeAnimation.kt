@@ -36,7 +36,11 @@ object AnimIds {
 }
 
 /** Progress of a running wake animation: clock and date animate independently (each t in 0..1). */
-data class AnimState(val clockType: String, val clockT: Float, val dateType: String, val dateT: Float, val seed: Int)
+data class AnimState(
+  val clockType: String, val clockT: Float, val dateType: String, val dateT: Float, val seed: Int,
+  /** progress of the whole wake (drives the 3D zoom) */
+  val sceneT: Float = 0f
+)
 
 /**
  * Drives the wake animation with a single [ValueAnimator] on the main thread.
@@ -55,29 +59,31 @@ class WakeAnimator(private val onFrame: () -> Unit) {
   private fun pick(id: String, random: Boolean) =
     if (random || id == "random") AnimIds.ALL.random() else id
 
-  fun arm(cfg: AnimConfig) {
+  /** @param scene also run when clock/date animations are off, for the 3D zoom */
+  fun arm(cfg: AnimConfig, scene: Boolean = false) {
     cancel()
-    if (!cfg.enabled) return
-    state = AnimState(pick(cfg.clock, cfg.random), 0f, pick(cfg.date, cfg.random), 0f, Random.nextInt())
+    if (!cfg.enabled && !scene) return
+    state = if (cfg.enabled) AnimState(pick(cfg.clock, cfg.random), 0f, pick(cfg.date, cfg.random), 0f, Random.nextInt())
+    else AnimState("none", 1f, "none", 1f, 0)
   }
 
-  fun play(cfg: AnimConfig) {
+  fun play(cfg: AnimConfig, scene: Boolean = false) {
     val picked = state
     cancel()
-    if (!cfg.enabled) { onFrame(); return }
-    val ct = picked?.clockType ?: pick(cfg.clock, cfg.random)
-    val dt = picked?.dateType ?: pick(cfg.date, cfg.random)
+    if (!cfg.enabled && !scene) { onFrame(); return }
+    val ct = if (!cfg.enabled) "none" else picked?.clockType ?: pick(cfg.clock, cfg.random)
+    val dt = if (!cfg.enabled) "none" else picked?.dateType ?: pick(cfg.date, cfg.random)
     val seed = picked?.seed ?: Random.nextInt()
     val dur = cfg.duration.coerceAtLeast(100L).toFloat()
     val total = (cfg.duration + cfg.dateDelay).coerceAtLeast(100L)
-    state = AnimState(ct, 0f, dt, 0f, seed)
+    state = AnimState(ct, 0f, dt, 0f, seed, 0f)
     val a = ValueAnimator.ofFloat(0f, 1f)
     a.duration = total
     a.interpolator = LinearInterpolator()
     a.addUpdateListener { va ->
       if (animator !== va) return@addUpdateListener
       val ms = va.animatedFraction * total
-      state = AnimState(ct, (ms / dur).coerceIn(0f, 1f), dt, ((ms - cfg.dateDelay) / dur).coerceIn(0f, 1f), seed)
+      state = AnimState(ct, (ms / dur).coerceIn(0f, 1f), dt, ((ms - cfg.dateDelay) / dur).coerceIn(0f, 1f), seed, va.animatedFraction)
       onFrame()
     }
     a.addListener(object : AnimatorListenerAdapter() {

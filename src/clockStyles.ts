@@ -114,7 +114,8 @@ export const DEFAULT_CONFIG: WallpaperConfig = {
   info: { battery: false, alarm: false, dayProgress: false, greeting: false },
   anim: DEFAULT_ANIM,
   image: { scale: 1, x: 0, y: 0 },
-  parallax: { enabled: true, strength: 1 },
+  parallax: { enabled: true, strength: 1, touch: true },
+  depth: { blur: 0, shadow: 0, zoom: 0.5 },
   dim: 0,
 };
 
@@ -127,6 +128,7 @@ export function normalizeConfig(c: Partial<WallpaperConfig> | undefined): Wallpa
     anim: { ...DEFAULT_ANIM, ...(c?.anim ?? {}) },
     image: { ...DEFAULT_CONFIG.image, ...(c?.image ?? {}) },
     parallax: { ...DEFAULT_CONFIG.parallax, ...(c?.parallax ?? {}) },
+    depth: { ...DEFAULT_CONFIG.depth, ...(c?.depth ?? {}) },
     dim: c?.dim ?? 0,
   };
 }

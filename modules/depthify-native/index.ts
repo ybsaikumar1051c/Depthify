@@ -102,7 +102,9 @@ export type WallpaperConfig = {
   anim: AnimConfig;
   /** Photo zoom (1 = fill screen) and pan offset (fractions of the screen). */
   image: { scale: number; x: number; y: number };
-  parallax: { enabled: boolean; strength: number };
+  parallax: { enabled: boolean; strength: number; touch: boolean };
+  /** blur = background blur, shadow = subject shadow, zoom = 3D zoom on wake (all 0..1) */
+  depth: { blur: number; shadow: number; zoom: number };
   dim: number;
 };
 
@@ -141,7 +143,10 @@ declare class DepthifyNativeModule extends NativeModule<Events> {
   renderWallpaper(layersJson: string, configJson: string, width: number, height: number, drawClock: boolean): Promise<string>;
   saveToGallery(path: string): Promise<string>;
   setStaticWallpaper(path: string, target: 'home' | 'lock' | 'both'): Promise<boolean>;
-  applyLiveWallpaper(layersJson: string, configJson: string): Promise<{ openedPicker: boolean }>;
+  applyLiveWallpaper(layersJson: string, configJson: string, forcePicker: boolean): Promise<{ openedPicker: boolean }>;
+  renderAodImage(foregroundPath: string): Promise<string>;
+  getRotation(): string | null;
+  setRotation(projectsJson: string, intervalMinutes: number): Promise<boolean>;
   isLiveWallpaperActive(): boolean;
   startTilt(): boolean;
   stopTilt(): void;
@@ -185,8 +190,21 @@ export const Depthify = {
     Native.renderWallpaper(JSON.stringify(layers), JSON.stringify(config), Math.round(width), Math.round(height), drawClock),
   saveToGallery: (path: string) => Native.saveToGallery(path),
   setStaticWallpaper: (path: string, target: 'home' | 'lock' | 'both') => Native.setStaticWallpaper(path, target),
-  applyLiveWallpaper: (layers: Layers, config: WallpaperConfig) =>
-    Native.applyLiveWallpaper(JSON.stringify(layers), JSON.stringify(config)),
+  /** forcePicker: open the system screen even if Depthify is already live (e.g. to add the home screen). */
+  applyLiveWallpaper: (layers: Layers, config: WallpaperConfig, forcePicker = false) =>
+    Native.applyLiveWallpaper(JSON.stringify(layers), JSON.stringify(config), forcePicker),
+  renderAodImage: (foregroundPath: string) => Native.renderAodImage(foregroundPath),
+  getRotation: (): { projects: string[]; interval: number } | null => {
+    try {
+      const s = Native.getRotation();
+      return s ? JSON.parse(s) : null;
+    } catch {
+      return null;
+    }
+  },
+  /** interval in minutes; 0 = every time the screen locks; negative = off */
+  setRotation: (projectDirs: string[], intervalMinutes: number) =>
+    Native.setRotation(JSON.stringify(projectDirs), intervalMinutes),
   isLiveWallpaperActive: () => Native.isLiveWallpaperActive(),
   startTilt: () => Native.startTilt(),
   stopTilt: () => Native.stopTilt(),
