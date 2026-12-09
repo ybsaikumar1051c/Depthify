@@ -58,7 +58,9 @@ class DepthPreviewView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun setConfig(json: String) {
+    // no 3D zoom here: this page previews only the clock / date animations, the photo stays as edited
     config = runCatching { WallpaperConfig.fromJson(json) }.getOrDefault(WallpaperConfig())
+      .let { it.copy(depth = it.depth.copy(zoom = 0f)) }
     renderer?.config = config
     invalidate()
   }
@@ -66,7 +68,7 @@ class DepthPreviewView(context: Context, appContext: AppContext) : ExpoView(cont
   fun setPlayToken(token: Int) {
     if (token == playToken) return
     playToken = token
-    if (token > 0) wake.play(config.anim.copy(enabled = true), scene = true)
+    if (token > 0) wake.play(config.anim.copy(enabled = true), scene = false)
   }
 
   override fun onAttachedToWindow() {

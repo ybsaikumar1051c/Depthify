@@ -289,7 +289,7 @@ export function EditorScreen({
             {tab === 'photo' ? 'Drag to move the photo · pinch to zoom in or out' : 'Drag to move · pinch to resize · twist to rotate'}
           </Text>
         ) : null}
-        {tab === 'wake' ? <Text style={s.gestureHint}>Exactly as it plays when you press the power button</Text> : null}
+        {tab === 'wake' ? <Text style={s.gestureHint}>Clock and date animations, as they play when you press the power button</Text> : null}
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabsBar} contentContainerStyle={s.tabs}>
