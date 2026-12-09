@@ -61,6 +61,29 @@ jobs:
             echo "::warning::DEPTHIFY_KEYSTORE_BASE64 secret not set - APK is signed with the DEBUG key. Users cannot upgrade to a properly signed build later without uninstalling."
           fi
 
+      - name: Verify signing key and passwords
+        if: env.DEPTHIFY_KEYSTORE_FILE != ''
+        env:
+          DEPTHIFY_KEYSTORE_PASSWORD: ${{ secrets.DEPTHIFY_KEYSTORE_PASSWORD }}
+          DEPTHIFY_KEY_ALIAS: ${{ secrets.DEPTHIFY_KEY_ALIAS }}
+          DEPTHIFY_KEY_PASSWORD: ${{ secrets.DEPTHIFY_KEY_PASSWORD }}
+        run: |
+          ok=1
+          [ -z "$DEPTHIFY_KEYSTORE_PASSWORD" ] && { echo "::error::Secret DEPTHIFY_KEYSTORE_PASSWORD is empty or missing"; ok=0; }
+          [ -z "$DEPTHIFY_KEY_ALIAS" ] && { echo "::error::Secret DEPTHIFY_KEY_ALIAS is empty or missing"; ok=0; }
+          [ -z "$DEPTHIFY_KEY_PASSWORD" ] && { echo "::error::Secret DEPTHIFY_KEY_PASSWORD is empty or missing"; ok=0; }
+          [ $ok = 1 ] || exit 1
+          if ! keytool -list -keystore "$DEPTHIFY_KEYSTORE_FILE" -storepass "$DEPTHIFY_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::DEPTHIFY_KEYSTORE_PASSWORD is wrong, or DEPTHIFY_KEYSTORE_BASE64 is not a valid keystore"; exit 1
+          fi
+          if ! keytool -list -keystore "$DEPTHIFY_KEYSTORE_FILE" -storepass "$DEPTHIFY_KEYSTORE_PASSWORD" -alias "$DEPTHIFY_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::DEPTHIFY_KEY_ALIAS does not exist in the keystore (expected: depthify)"; exit 1
+          fi
+          if [ "$DEPTHIFY_KEY_PASSWORD" != "$DEPTHIFY_KEYSTORE_PASSWORD" ]; then
+            echo "::error::DEPTHIFY_KEY_PASSWORD must be the SAME as DEPTHIFY_KEYSTORE_PASSWORD (keytool PKCS12 keystores use one password)"; exit 1
+          fi
+          echo "Signing key OK"
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build release APK
@@ -69,8 +92,17 @@ jobs:
           DEPTHIFY_KEY_ALIAS: ${{ secrets.DEPTHIFY_KEY_ALIAS }}
           DEPTHIFY_KEY_PASSWORD: ${{ secrets.DEPTHIFY_KEY_PASSWORD }}
         run: |
+          set -o pipefail
           cd android
-          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          [ -f "$RUNNER_TEMP/gradle.log" ] || exit 0
+          # Surface the real error as an annotation (visible on the run page without opening logs)
+          msg=$( { grep -E "^e: |error:|FAILURE|What went wrong" -A12 "$RUNNER_TEMP/gradle.log" | head -60; } | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Gradle build failed::${msg:-see log}"
 
       - name: Name the APK
         run: |
