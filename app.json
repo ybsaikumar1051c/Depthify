@@ -21,10 +21,15 @@
         "backgroundColor": "#000000"
       },
       "permissions": [
-        "android.permission.SET_WALLPAPER",
-        "android.permission.READ_MEDIA_IMAGES"
+        "android.permission.SET_WALLPAPER"
       ],
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.CAMERA"
+      ]
     },
     "plugins": [
       [
@@ -36,16 +41,11 @@
             "targetSdkVersion": 35,
             "enableProguardInReleaseBuilds": false,
             "packagingOptions": {
-              "pickFirst": ["**/libc++_shared.so"]
+              "pickFirst": [
+                "**/libc++_shared.so"
+              ]
             }
           }
-        }
-      ],
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "Depthify needs your photos to create depth wallpapers.",
-          "cameraPermission": false
         }
       ],
       "./plugins/withReleaseSigning"

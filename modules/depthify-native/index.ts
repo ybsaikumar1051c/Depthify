@@ -45,6 +45,7 @@ type Events = { onTilt: (e: TiltEvent) => void };
 
 declare class DepthifyNativeModule extends NativeModule<Events> {
   getModelStatus(): { depth: boolean; segmentation: boolean };
+  pickImage(legacy: boolean): Promise<string | null>;
   processImage(uri: string, maxSide: number): Promise<ProcessResult>;
   applyMaskStrokes(projectDir: string, maskPath: string, strokesJson: string): Promise<{ mask: string; foreground: string }>;
   rebuildForeground(projectDir: string, maskPath: string): Promise<string>;
@@ -63,6 +64,8 @@ export const fileUri = (path: string) => (path.startsWith('file://') ? path : `f
 
 export const Depthify = {
   getModelStatus: () => Native.getModelStatus(),
+  /** System photo picker (legacy=false) or classic file chooser. Resolves a content:// URI, or null if cancelled. */
+  pickImage: (legacy = false) => Native.pickImage(legacy),
   processImage: (uri: string, maxSide = 1600) => Native.processImage(uri, maxSide),
   applyMaskStrokes: (projectDir: string, maskPath: string, strokes: Stroke[]) =>
     Native.applyMaskStrokes(projectDir, maskPath, JSON.stringify(strokes)),

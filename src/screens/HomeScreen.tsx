@@ -1,4 +1,3 @@
-import * as ImagePicker from 'expo-image-picker';
 import React, { useMemo, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { Depthify, type ProcessResult } from '../../modules/depthify-native';
@@ -13,14 +12,9 @@ export function HomeScreen({ onProject }: { onProject: (p: ProcessResult) => voi
   const pick = async (legacy = false) => {
     let stage = 'Opening photo picker';
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, legacy });
-      console.log('[Depthify] picker', res.canceled ? 'canceled' : `${res.assets?.length ?? 0} asset(s)`);
-      if (res.canceled) return;
-      const uri = res.assets?.[0]?.uri;
-      if (!uri) {
-        Alert.alert('No photo received', 'The picker returned no image. Try "Browse files instead".');
-        return;
-      }
+      const uri = await Depthify.pickImage(legacy);
+      console.log('[Depthify] picker', uri ? 'got image' : 'canceled');
+      if (!uri) return;
       stage = 'Processing photo';
       setBusy(true);
       // Runs MiDaS (depth) + U2-Netp (subject) on-device. No network involved.

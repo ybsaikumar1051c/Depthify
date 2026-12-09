@@ -1,5 +1,6 @@
 package expo.modules.depthifynative
 
+import android.app.Activity
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.ContentValues
@@ -7,9 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
@@ -28,6 +32,7 @@ class DepthifyNativeModule : Module() {
     get() = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
 
   private val pipeline by lazy { DepthPipeline(context) }
+  private var pendingPick: Promise? = null
   private var tilt: TiltSensor? = null
   private var lastTiltEmit = 0L
 
@@ -37,6 +42,39 @@ class DepthifyNativeModule : Module() {
     Events("onTilt")
 
     Function("getModelStatus") { pipeline.modelStatus() }
+
+    // ---- Photo picker ----
+    /**
+     * Opens Android's system photo picker (no storage permission needed) and resolves with a content:// URI,
+     * or null if the user backs out. legacy=true uses the classic ACTION_GET_CONTENT chooser instead.
+     * Uses plain startActivityForResult + OnActivityResult so it keeps working if the activity is recreated
+     * (expo-image-picker's registered launchers break in that case on SDK 52).
+     */
+    AsyncFunction("pickImage") { legacy: Boolean, promise: Promise ->
+      val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
+      pendingPick?.resolve(null) // a previous picker never returned; release it
+      pendingPick = promise
+      val intent =
+        if (!legacy && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+        } else {
+          Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        }
+      try {
+        activity.startActivityForResult(intent, PICK_REQUEST)
+      } catch (e: Exception) {
+        pendingPick = null
+        promise.reject("E_PICKER", "Could not open the photo picker: ${e.message}", e)
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    OnActivityResult { _, payload ->
+      if (payload.requestCode != PICK_REQUEST) return@OnActivityResult
+      val promise = pendingPick ?: return@OnActivityResult
+      pendingPick = null
+      val uri = payload.data?.data ?: payload.data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+      promise.resolve(if (payload.resultCode == Activity.RESULT_OK) uri?.toString() else null)
+    }
 
     // ---- AI ----
     AsyncFunction("processImage") { uri: String, maxSide: Int ->
@@ -147,6 +185,10 @@ class DepthifyNativeModule : Module() {
     Function("stopTilt") { tilt?.stop() }
 
     OnDestroy { tilt?.stop() }
+  }
+
+  companion object {
+    private const val PICK_REQUEST = 0xD3F7
   }
 
   private fun copyOrDelete(src: String?, dest: File) {
