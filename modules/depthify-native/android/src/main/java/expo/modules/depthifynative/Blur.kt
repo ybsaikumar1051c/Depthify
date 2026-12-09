@@ -13,13 +13,18 @@ object Blur {
   /** @param amount 0..1 (0 = untouched, 1 = very soft) */
   fun soften(src: Bitmap, amount: Float): Bitmap {
     if (amount <= 0.01f) return src
-    val factor = 4f + amount * 12f
+    // Blur radius grows with the amount (≈ 3.5% of the width at full), like the in-app preview's
+    // blurRadius: a small amount must stay a small blur, not a big jump in softness.
+    val radius = amount * 0.035f * src.width
+    if (radius < 1.5f) return src
+    // shrink only as much as needed to keep each box pass ~3 px wide
+    val factor = max(1f, radius / 3f)
     val w = max(8, (src.width / factor).roundToInt())
     val h = max(8, (src.height / factor).roundToInt())
     val small = Bitmap.createScaledBitmap(src, w, h, true).let {
-      if (it.config == Bitmap.Config.ARGB_8888 && it.isMutable) it else it.copy(Bitmap.Config.ARGB_8888, true)
+      if (it.config == Bitmap.Config.ARGB_8888 && it.isMutable && it !== src) it else it.copy(Bitmap.Config.ARGB_8888, true)
     }
-    val r = max(1, (1 + amount * 4).roundToInt())
+    val r = max(1, (radius / factor).roundToInt())
     val px = IntArray(w * h)
     small.getPixels(px, 0, w, 0, 0, w, h)
     val tmp = IntArray(w * h)
