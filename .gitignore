@@ -43,3 +43,6 @@ modules/depthify-native/android/src/main/assets/models/*.part
 *.keystore
 !debug.keystore
 keystore.b64.txt
+modules/*/android/build/
+modules/*/android/.gradle/
+modules/*/android/.cxx/

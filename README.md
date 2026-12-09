@@ -87,7 +87,7 @@ If these are missing, the release APK is signed with the debug key. That's fine 
 npm run build:apk
 ```
 
-Output: `android\app\build\outputs\apk\release\app-release.apk` (~110 MB with both CPU architectures and the models). For a smaller test build that runs only on 64-bit phones, use `-PreactNativeArchitectures=arm64-v8a`.
+Output: `android\app\build\outputs\apk\release\app-release.apk` (~130 MB for 64-bit only, ~150 MB with both CPU architectures; the AI models are ~70 MB of that). For a smaller test build that runs only on 64-bit phones, use `-PreactNativeArchitectures=arm64-v8a`.
 
 Install on a connected phone with `adb install -r android\app\build\outputs\apk\release\app-release.apk`.
 
