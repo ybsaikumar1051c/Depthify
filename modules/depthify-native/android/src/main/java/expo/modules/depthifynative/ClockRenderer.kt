@@ -391,10 +391,13 @@ class ClockRenderer(private val context: Context) {
     val a = if (asc > 0f) asc else size * 0.93f
     val de = if (desc > 0f) desc else size * 0.24f
 
-    if (glow > 0f) {
-      text.style = Paint.Style.FILL
-      text.color = alpha(color, 0.9f)
-      text.setShadowLayer(size * 0.18f * glow, 0f, 0f, color)
+    if (glow > 0.01f) {
+      // Only a halo, scaled by the glow amount; it keeps the text's own style (an outline stays an outline)
+      // so a low glow never paints a solid copy of the clock over the chosen look.
+      text.style = if (outline) Paint.Style.STROKE else Paint.Style.FILL
+      text.strokeWidth = size * 0.022f
+      text.color = alpha(color, 0.25f * glow)
+      text.setShadowLayer(size * 0.18f * glow, 0f, 0f, alpha(color, (0.3f + 0.7f * glow).coerceAtMost(1f)))
       canvas.drawText(s, x, baseline, text)
       text.clearShadowLayer()
     }
