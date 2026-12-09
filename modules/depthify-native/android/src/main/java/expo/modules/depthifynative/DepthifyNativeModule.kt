@@ -59,6 +59,16 @@ class DepthifyNativeModule : Module() {
       }
     }
 
+    /** Width in px of [text] drawn exactly like the renderer does (font, size, letter spacing in em). */
+    Function("measureText") { fontId: String, size: Double, letterSpacing: Double, text: String ->
+      android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.SUBPIXEL_TEXT_FLAG).run {
+        typeface = Fonts.typeface(context.assets, fontId)
+        textSize = size.toFloat()
+        this.letterSpacing = letterSpacing.toFloat()
+        measureText(text).toDouble()
+      }
+    }
+
     /** Live system time/date/info strings for a config: what the wallpaper would draw right now. */
     Function("clockSnapshot") { configJson: String ->
       ClockText.snapshot(context, WallpaperConfig.fromJson(configJson)).toMap()

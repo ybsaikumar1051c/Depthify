@@ -139,6 +139,24 @@ function StyledText(p: TextFx) {
   return <>{layers}</>;
 }
 
+/**
+ * Two-tone line (hours in colour 1, minutes in colour 2). Mirror of ClockRenderer.duoLine(): both parts are measured
+ * natively and drawn left-aligned from a shared start, because SVG TSpans mis-position centred text on Android.
+ */
+function DuoLine({ idPrefix, fx, part1, part2, L, color2 }: {
+  idPrefix: string; fx: Omit<TextFx, 'id' | 'text' | 'x' | 'y' | 'fill'>; part1: string; part2: string; L: ClockLayout; color2: string;
+}) {
+  const w1 = Depthify.measureText(fx.fontId, L.s, fx.letterSpacing, part1);
+  const total = Depthify.measureText(fx.fontId, L.s, fx.letterSpacing, part1 + part2);
+  const start = fx.align === 'left' ? L.anchorX : fx.align === 'right' ? L.anchorX - total : L.anchorX - total / 2;
+  return (
+    <>
+      <StyledText id={`${idPrefix}t1`} {...fx} align="left" text={part1} x={start} y={L.baseline1} fill="solid" />
+      <StyledText id={`${idPrefix}t2`} {...fx} align="left" color={color2} text={part2} x={start + w1} y={L.baseline1} fill="solid" />
+    </>
+  );
+}
+
 function FlipClock({ cfg, L, snap }: { cfg: WallpaperConfig; L: ClockLayout; snap: ClockSnapshot }) {
   const c = cfg.clock;
   const digits = c.seconds ? [snap.hours, snap.minutes, snap.seconds] : [snap.hours, snap.minutes];
@@ -274,7 +292,7 @@ export function ClockLayer({
       const secs = c.seconds ? (c.separator.trim() ? c.separator : ' ') + snap.seconds : '';
       clock =
         c.fill === 'duo' ? (
-          <StyledText id={`${idPrefix}t`} {...fx} text={snap.hours + c.separator} part2={snap.minutes + secs} x={L.anchorX} y={L.baseline1} fill="solid" />
+          <DuoLine idPrefix={idPrefix} fx={fx} part1={snap.hours + c.separator} part2={snap.minutes + secs} L={L} color2={c.color2} />
         ) : (
           <StyledText id={`${idPrefix}t`} {...fx} text={snap.hours + c.separator + snap.minutes + secs} x={L.anchorX} y={L.baseline1} fill={c.fill} />
         );

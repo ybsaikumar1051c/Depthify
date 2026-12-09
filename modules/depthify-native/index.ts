@@ -124,6 +124,7 @@ type Events = { onTilt: (e: TiltEvent) => void };
 declare class DepthifyNativeModule extends NativeModule<Events> {
   getModelStatus(): { depth: boolean; segmentation: boolean };
   getFontMetrics(): FontMetrics;
+  measureText(fontId: string, size: number, letterSpacing: number, text: string): number;
   clockSnapshot(configJson: string): ClockSnapshot;
   listProjects(): SavedProject[];
   loadProjectState(projectDir: string): string | null;
@@ -156,6 +157,8 @@ export const fileUri = (path: string) => (path.startsWith('file://') ? path : `f
 export const Depthify = {
   getModelStatus: () => Native.getModelStatus(),
   getFontMetrics: () => Native.getFontMetrics(),
+  measureText: (fontId: string, size: number, letterSpacing: number, text: string) =>
+    Native.measureText(fontId, size, letterSpacing, text),
   clockSnapshot: (config: WallpaperConfig) => Native.clockSnapshot(JSON.stringify(config)),
   listProjects: () => Native.listProjects(),
   loadProjectState: (projectDir: string) => Native.loadProjectState(projectDir),
