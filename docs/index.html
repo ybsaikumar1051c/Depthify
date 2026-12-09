@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Depthify – AI depth wallpapers for Android</title>
+  <meta name="description" content="Offline AI depth wallpapers: clock behind your subject, 3D parallax. Free APK download." />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #000; color: #fff; font-family: system-ui, -apple-system, Roboto, sans-serif;
+           display: flex; align-items: center; justify-content: center; padding: 32px 20px; }
+    main { max-width: 560px; width: 100%; }
+    h1 { font-weight: 200; font-size: clamp(48px, 12vw, 80px); letter-spacing: -0.04em; margin: 0 0 8px; }
+    p.lede { color: #9a9a9a; font-size: 18px; line-height: 1.5; margin: 0 0 32px; }
+    a.btn { display: inline-block; background: #7c5cff; color: #fff; text-decoration: none; font-weight: 600;
+            padding: 16px 28px; border-radius: 999px; font-size: 16px; }
+    a.btn:hover { filter: brightness(1.1); }
+    .meta { color: #5c5c5c; font-size: 13px; margin-top: 12px; }
+    ul { list-style: none; padding: 0; margin: 40px 0 0; border-top: 1px solid #232323; }
+    li { padding: 14px 0; border-bottom: 1px solid #232323; color: #ddd; }
+    li span { color: #7c5cff; margin-right: 10px; }
+    details { margin-top: 32px; color: #9a9a9a; font-size: 14px; line-height: 1.6; }
+    summary { cursor: pointer; color: #fff; }
+    a { color: #b8a6ff; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Depthify</h1>
+  <p class="lede">AI depth wallpapers for Android. Your clock slips behind the subject of your photo, and the whole scene moves in 3D as you tilt your phone. All AI runs on your phone, offline.</p>
+
+  <a class="btn" id="download" href="#">Download APK</a>
+  <div class="meta" id="meta">Android 10+ · ~110 MB · no account, no internet needed</div>
+
+  <ul>
+    <li><span>●</span>On-device AI depth and subject detection</li>
+    <li><span>●</span>Clock-behind-subject effect with 6 clock styles</li>
+    <li><span>●</span>3D gyroscope parallax live wallpaper</li>
+    <li><span>●</span>Brush and erase to perfect the cut-out</li>
+    <li><span>●</span>Export PNG or set home / lock wallpaper</li>
+  </ul>
+
+  <details>
+    <summary>How to install</summary>
+    <ol>
+      <li>Tap <b>Download APK</b> on your Android phone.</li>
+      <li>Open the downloaded file. If asked, allow your browser to <i>Install unknown apps</i>.</li>
+      <li>Tap <b>Install</b>, then open Depthify.</li>
+    </ol>
+    Updates: download the newest APK and install it over the old one. Your settings are kept.
+  </details>
+  <p class="meta" id="source"></p>
+</main>
+<script>
+  // Works automatically on GitHub Pages at https://<user>.github.io/<repo>/
+  const owner = location.hostname.endsWith('github.io') ? location.hostname.split('.')[0] : null;
+  const repo = location.pathname.split('/').filter(Boolean)[0];
+  if (owner && repo) {
+    const base = `https://github.com/${owner}/${repo}`;
+    document.getElementById('download').href = `${base}/releases/latest/download/Depthify.apk`;
+    document.getElementById('source').innerHTML = `<a href="${base}/releases">All releases & checksums</a>`;
+    fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`)
+      .then(r => r.ok ? r.json() : null)
+      .then(rel => {
+        if (!rel) return;
+        const apk = (rel.assets || []).find(a => a.name === 'Depthify.apk');
+        const size = apk ? ` · ${(apk.size / 1e6).toFixed(0)} MB` : '';
+        document.getElementById('meta').textContent = `${rel.tag_name} · Android 10+${size} · offline AI`;
+      }).catch(() => {});
+  }
+</script>
+</body>
+</html>

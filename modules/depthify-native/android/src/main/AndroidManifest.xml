@@ -1,0 +1,21 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <uses-permission android:name="android.permission.SET_WALLPAPER" />
+  <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
+
+  <application>
+    <!-- Depthify live wallpaper: background -> clock -> subject, with gyroscope parallax. -->
+    <service
+        android:name="expo.modules.depthifynative.DepthWallpaperService"
+        android:exported="true"
+        android:label="Depthify"
+        android:permission="android.permission.BIND_WALLPAPER">
+      <intent-filter>
+        <action android:name="android.service.wallpaper.WallpaperService" />
+      </intent-filter>
+      <meta-data
+          android:name="android.service.wallpaper"
+          android:resource="@xml/depthify_wallpaper" />
+    </service>
+  </application>
+</manifest>
