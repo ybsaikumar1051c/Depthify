@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -11,29 +11,67 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Depthify, type ProcessResult, type Stroke, type WallpaperConfig } from '../../modules/depthify-native';
-import { CLOCK_STYLES, DEFAULT_CONFIG } from '../clockStyles';
-import { Button, Chip, Row, Stepper } from '../components/ui';
+import {
+  Depthify,
+  type Align,
+  type ClockConfig,
+  type DateConfig,
+  type ProcessResult,
+  type Stroke,
+  type WallpaperConfig,
+} from '../../modules/depthify-native';
+import { clockBox, computeLayout } from '../clockLayout';
+import { applyStyle, CLOCK_STYLES, DATE_FORMATS, DEFAULT_CONFIG, OVERSCAN, type ClockStyle } from '../clockStyles';
+import { FONTS, fontProps } from '../fonts';
+import { Slider } from '../components/Slider';
+import { Button, Chip, Row } from '../components/ui';
 import { WallpaperPreview, type PreviewMode } from '../components/WallpaperPreview';
 import { clockColors, colors, space } from '../theme';
 
-type Tab = 'clock' | 'mask' | 'depth' | 'motion' | 'export';
+type Tab = 'clock' | 'date' | 'effects' | 'info' | 'mask' | 'depth' | 'motion' | 'export';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'clock', label: 'Clock' },
+  { id: 'date', label: 'Date' },
+  { id: 'effects', label: 'Effects' },
+  { id: 'info', label: 'Info' },
   { id: 'mask', label: 'Brush' },
   { id: 'depth', label: 'Depth' },
   { id: 'motion', label: '3D' },
   { id: 'export', label: 'Export' },
 ];
 
-export function EditorScreen({ project, onClose }: { project: ProcessResult; onClose: () => void }) {
+type Preset = { id: string; name: string; clock: ClockConfig; date: DateConfig; info: WallpaperConfig['info'] };
+
+/** Saved next to the project's layers so a wallpaper can be reopened and edited later. */
+export type ProjectState = { v: 1; result: ProcessResult; mask: string; foreground: string; config: WallpaperConfig };
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+export function EditorScreen({
+  project,
+  initial,
+  onClose,
+}: {
+  project: ProcessResult;
+  initial?: { config: WallpaperConfig; mask: string; foreground: string };
+  onClose: () => void;
+}) {
+  const screen = Dimensions.get('screen');
+  const previewH = Math.min(screen.height * 0.5, 500);
+  const previewW = previewH * (screen.width / screen.height);
+  const image = { width: project.width, height: project.height };
+
   const [tab, setTab] = useState<Tab>('clock');
-  const [config, setConfig] = useState<WallpaperConfig>(DEFAULT_CONFIG);
-  const [maskHistory, setMaskHistory] = useState<string[]>([project.mask]);
-  const [foreground, setForeground] = useState(project.foreground);
+  const [config, setConfig] = useState<WallpaperConfig>(
+    () => initial?.config ?? autoPlace(DEFAULT_CONFIG, project, image, previewW, previewH)
+  );
+  const [maskHistory, setMaskHistory] = useState<string[]>([initial?.mask ?? project.mask]);
+  const [foreground, setForeground] = useState(initial?.foreground ?? project.foreground);
   const [brushMode, setBrushMode] = useState<'brush' | 'erase'>('brush');
   const [brushSize, setBrushSize] = useState(36);
   const [busy, setBusy] = useState<string | null>(null);
+  const [staticClock, setStaticClock] = useState(false);
+  const [presets, setPresets] = useState<Preset[]>(() => Depthify.readStore<Preset[]>('presets', []));
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -43,15 +81,28 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
     return () => sub.remove();
   }, [onClose]);
 
-  // Preview sized to the phone's screen aspect ratio.
-  const screen = Dimensions.get('screen');
-  const previewH = Math.min(screen.height * 0.56, 520);
-  const previewW = previewH * (screen.width / screen.height);
+  // Autosave (debounced) so every wallpaper can be reopened from the home screen.
+  const mask = maskHistory[maskHistory.length - 1];
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      const state: ProjectState = { v: 1, result: project, mask, foreground, config };
+      Depthify.saveProjectState(project.projectDir, state).catch(() => {});
+    }, 600);
+    return () => clearTimeout(saveTimer.current);
+  }, [config, mask, foreground, project]);
 
   const mode: PreviewMode = tab === 'mask' ? 'mask' : tab === 'depth' ? 'depth' : 'wallpaper';
+  const editable = tab === 'clock' || tab === 'date' || tab === 'effects' || tab === 'info';
   const layers = { source: project.source, mid: project.mid, foreground, depth: project.depth };
-  const setClock = (patch: Partial<WallpaperConfig['clock']>) =>
-    setConfig((c) => ({ ...c, clock: { ...c.clock, ...patch } }));
+  const setClock = (patch: Partial<ClockConfig>) => setConfig((c) => ({ ...c, clock: { ...c.clock, ...patch } }));
+  const setDate = (patch: Partial<DateConfig>) => setConfig((c) => ({ ...c, date: { ...c.date, ...patch } }));
+  const setInfo = (patch: Partial<WallpaperConfig['info']>) => setConfig((c) => ({ ...c, info: { ...c.info, ...patch } }));
+  const palette = useMemo(() => {
+    const all = [...clockColors, ...(project.palette ?? [])].map((c) => c.toUpperCase());
+    return all.filter((c, i) => all.indexOf(c) === i);
+  }, [project.palette]);
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
@@ -67,8 +118,7 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
   // ---- mask editing ----
   const onStroke = (stroke: Stroke) =>
     run('mask', async () => {
-      const current = maskHistory[maskHistory.length - 1];
-      const res = await Depthify.applyMaskStrokes(project.projectDir, current, [stroke]);
+      const res = await Depthify.applyMaskStrokes(project.projectDir, mask, [stroke]);
       setMaskHistory((h) => [...h.slice(-19), res.mask]);
       setForeground(res.foreground);
     });
@@ -87,40 +137,67 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
       setMaskHistory([project.mask]);
     });
 
+  // ---- presets ----
+  const savePresets = (list: Preset[]) => {
+    setPresets(list);
+    Depthify.writeStore('presets', list).catch(() => {});
+  };
+  const addPreset = () => {
+    const name = `${CLOCK_STYLES.find((x) => x.id === config.clock.styleId)?.label ?? 'Custom'} ${presets.length + 1}`;
+    savePresets([...presets, { id: String(Date.now()), name, clock: config.clock, date: config.date, info: config.info }]);
+  };
+  const usePreset = (p: Preset) =>
+    // keep this photo's placement; take the look
+    setConfig((c) => ({
+      ...c,
+      clock: { ...c.clock, ...p.clock, x: c.clock.x, y: c.clock.y },
+      date: { ...c.date, ...p.date, x: c.date.x, y: c.date.y },
+      info: p.info,
+    }));
+  const deletePreset = (p: Preset) =>
+    Alert.alert('Delete preset?', p.name, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => savePresets(presets.filter((x) => x.id !== p.id)) },
+    ]);
+
   // ---- export ----
   const exportSize = () => ({
     w: PixelRatio.getPixelSizeForLayoutSize(screen.width),
     h: PixelRatio.getPixelSizeForLayoutSize(screen.height),
   });
-
-  const renderPng = (drawClock = true) => {
+  const renderPng = (drawClock: boolean) => {
     const { w, h } = exportSize();
     return Depthify.renderWallpaper(layers, config, w, h, drawClock);
   };
-
   const saveGallery = () =>
     run('save', async () => {
       await Depthify.saveToGallery(await renderPng(true));
       Alert.alert('Saved', 'Wallpaper saved to Pictures/Depthify.');
     });
-
   const setStatic = (target: 'home' | 'lock' | 'both') =>
     run('static', async () => {
-      await Depthify.setStaticWallpaper(await renderPng(true), target);
-      Alert.alert('Done', `Static wallpaper applied (${target}). The clock is frozen at the current time — use Live for a ticking clock.`);
+      await Depthify.setStaticWallpaper(await renderPng(staticClock), target);
+      Alert.alert(
+        'Done',
+        staticClock
+          ? `Applied (${target}). This image contains the time it was made — it will not tick. Use Live for a real clock.`
+          : `Applied (${target}) without a clock.`
+      );
     });
-
   const setLive = () =>
     run('live', async () => {
       const res = await Depthify.applyLiveWallpaper(layers, config);
       if (!res.openedPicker) Alert.alert('Updated', 'Your Depthify live wallpaper was updated.');
     });
 
+  const c = config.clock;
+  const d = config.date;
+
   return (
     <View style={s.root}>
       <View style={s.header}>
         <Pressable onPress={onClose} hitSlop={12}>
-          <Text style={s.back}>‹  New photo</Text>
+          <Text style={s.back}>‹  Wallpapers</Text>
         </Pressable>
         <Text style={s.badge}>
           {project.depthModel === 'fallback' ? 'heuristic depth' : 'MiDaS'} · {project.segmentationModel === 'fallback' ? 'depth mask' : 'U²-Net'}
@@ -131,14 +208,17 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
         <WallpaperPreview
           width={previewW}
           height={previewH}
-          image={{ width: project.width, height: project.height }}
+          image={image}
           layers={layers}
           config={config}
           mode={mode}
           brush={{ mode: brushMode, sizePx: brushSize }}
           onStroke={onStroke}
+          onConfigChange={editable ? setConfig : undefined}
+          preventDateOverlap
         />
         {busy === 'mask' ? <Text style={s.working}>Refining mask…</Text> : null}
+        {editable ? <Text style={s.gestureHint}>Drag to move · pinch to resize · twist to rotate</Text> : null}
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabsBar} contentContainerStyle={s.tabs}>
@@ -147,30 +227,181 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
         ))}
       </ScrollView>
 
-      <ScrollView style={s.panel} contentContainerStyle={{ paddingBottom: space(10) }}>
+      <ScrollView style={s.panel} contentContainerStyle={{ paddingBottom: space(12) }} keyboardShouldPersistTaps="handled">
         {tab === 'clock' && (
           <>
-            <Row>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
               {CLOCK_STYLES.map((cs) => (
-                <Chip key={cs.id} label={cs.label} active={config.clock.styleId === cs.id} onPress={() => setClock({ styleId: cs.id })} />
+                <StyleCard key={cs.id} style={cs} active={c.styleId === cs.id} color={c.color}
+                  onPress={() => setConfig((cfg) => ({ ...cfg, clock: applyStyle(cfg.clock, cs) }))} />
+              ))}
+            </ScrollView>
+
+            {presets.length > 0 ? (
+              <>
+                <Label text="My presets (long-press to delete)" />
+                <Row>
+                  {presets.map((p) => (
+                    <Pressable key={p.id} onPress={() => usePreset(p)} onLongPress={() => deletePreset(p)} style={s.presetChip}>
+                      <Text style={s.presetText}>{p.name}</Text>
+                    </Pressable>
+                  ))}
+                </Row>
+              </>
+            ) : null}
+
+            <Label text="Colour" />
+            <Swatches colors={palette} value={c.color} onChange={(v) => setClock({ color: v })} />
+            {c.fill === 'gradient' || c.fill === 'duo' ? (
+              <>
+                <Label text={c.fill === 'duo' ? 'Minutes colour' : 'Gradient end'} />
+                <Swatches colors={palette} value={c.color2} onChange={(v) => setClock({ color2: v })} />
+              </>
+            ) : null}
+            {project.palette?.length ? <Text style={s.small}>The last colours come from your photo.</Text> : null}
+
+            <Slider label="Size" value={c.size} min={0.08} max={1.1} format={pct} onChange={(v) => setClock({ size: v })} />
+
+            {c.kind !== 'analog' ? (
+              <>
+                <Label text="Font" />
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
+                  {FONTS.map((f) => (
+                    <Pressable key={f.id} onPress={() => setClock({ fontId: f.id })}
+                      style={[s.fontCard, c.fontId === f.id && s.cardOn]}>
+                      <Text style={[s.fontSample, fontProps(f.id)]}>12</Text>
+                      <Text style={s.fontLabel}>{f.label}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+                <Label text="Fill" />
+                <Row>
+                  {(['solid', 'gradient', 'glass', 'duo'] as const).map((f) => (
+                    <Chip key={f} label={cap(f === 'duo' ? 'two-tone' : f)} active={c.fill === f} onPress={() => setClock({ fill: f })} />
+                  ))}
+                  <Chip label="Outline" active={c.outline} onPress={() => setClock({ outline: !c.outline })} />
+                </Row>
+                {c.kind === 'digital' ? (
+                  <>
+                    <Label text="Separator" />
+                    <Row>
+                      {[':', '', '.', ' ', '·'].map((sep) => (
+                        <Chip key={sep || 'none'} label={sep === '' ? 'None' : sep === ' ' ? 'Space' : sep}
+                          active={c.separator === sep} onPress={() => setClock({ separator: sep })} />
+                      ))}
+                    </Row>
+                  </>
+                ) : null}
+                <Slider label="Spacing" value={c.letterSpacing} min={-0.12} max={0.3} format={(v) => v.toFixed(2)}
+                  onChange={(v) => setClock({ letterSpacing: v })} />
+                {c.kind === 'stacked' ? (
+                  <Slider label="Line gap" value={c.lineSpacing} min={0.5} max={1.3} format={(v) => v.toFixed(2)}
+                    onChange={(v) => setClock({ lineSpacing: v })} />
+                ) : null}
+              </>
+            ) : (
+              <Toggle label="Seconds hand" value={c.seconds} onChange={(v) => setClock({ seconds: v })} />
+            )}
+
+            <Label text="Alignment" />
+            <AlignChips value={c.align} onChange={(a) => setClock({ align: a, x: a === 'left' ? 0.08 : a === 'right' ? 0.92 : 0.5 })} />
+            <Slider label="Rotation" value={c.rotation} min={-180} max={180} step={1} format={(v) => `${Math.round(v)}°`}
+              onChange={(v) => setClock({ rotation: v })} />
+            <Slider label="Opacity" value={c.opacity} min={0.1} max={1} format={pct} onChange={(v) => setClock({ opacity: v })} />
+            {c.kind !== 'analog' ? <Toggle label="24-hour" value={c.use24h} onChange={(v) => setClock({ use24h: v })} /> : null}
+
+            <Row style={{ marginTop: space(3) }}>
+              <Button variant="ghost" title="Auto-place" style={{ flex: 1 }}
+                onPress={() => setConfig((cfg) => autoPlace(cfg, project, image, previewW, previewH))} />
+              <Button variant="ghost" title="Save preset" style={{ flex: 1 }} onPress={addPreset} />
+            </Row>
+            <Text style={s.help}>Auto-place puts the clock just behind the top of your subject. Everything is saved with this wallpaper.</Text>
+          </>
+        )}
+
+        {tab === 'date' && (
+          <>
+            <Toggle label="Show date" value={d.show} onChange={(v) => setDate({ show: v })} />
+            {d.show ? (
+              <>
+                <Label text="Format" />
+                <Row>
+                  {DATE_FORMATS.map((f) => (
+                    <Chip key={f.id} label={f.example} active={d.format === f.id} onPress={() => setDate({ format: f.id })} />
+                  ))}
+                </Row>
+                <Label text="Font" />
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
+                  {FONTS.map((f) => (
+                    <Pressable key={f.id} onPress={() => setDate({ fontId: f.id })} style={[s.fontCard, d.fontId === f.id && s.cardOn]}>
+                      <Text style={[s.fontSample, { fontSize: 18 }, fontProps(f.id)]}>Wed</Text>
+                      <Text style={s.fontLabel}>{f.label}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+                <Label text="Colour" />
+                <Row>
+                  <Chip label="Same as clock" active={d.color === ''} onPress={() => setDate({ color: '' })} />
+                </Row>
+                <Swatches colors={palette} value={d.color} onChange={(v) => setDate({ color: v })} />
+                <Slider label="Size" value={d.size} min={0.02} max={0.12} format={pct} onChange={(v) => setDate({ size: v })} />
+                <Slider label="Spacing" value={d.letterSpacing} min={-0.05} max={0.5} format={(v) => v.toFixed(2)}
+                  onChange={(v) => setDate({ letterSpacing: v })} />
+                <Slider label="Opacity" value={d.opacity} min={0.1} max={1} format={pct} onChange={(v) => setDate({ opacity: v })} />
+
+                <Toggle label="Attached to the clock" value={d.attached}
+                  onChange={(v) => {
+                    if (v) return setDate({ attached: true });
+                    // detach where it currently is, so nothing jumps
+                    const L = computeLayout(config, previewW, previewH);
+                    setDate({ attached: false, align: c.align, x: c.x, y: (L.dateBaseline - L.dateAsc) / previewH });
+                  }} />
+                {d.attached ? (
+                  <>
+                    <Row>
+                      <Chip label="Above clock" active={d.position === 'above'} onPress={() => setDate({ position: 'above' })} />
+                      <Chip label="Below clock" active={d.position === 'below'} onPress={() => setDate({ position: 'below' })} />
+                    </Row>
+                    <Slider label="Gap" value={d.gap} min={-0.05} max={0.15} format={(v) => v.toFixed(3)} onChange={(v) => setDate({ gap: v })} />
+                  </>
+                ) : (
+                  <>
+                    <Label text="Alignment" />
+                    <AlignChips value={d.align} onChange={(a) => setDate({ align: a })} />
+                    <Text style={s.help}>Drag the date on the preview to place it anywhere. It won't be dropped on top of the clock.</Text>
+                  </>
+                )}
+              </>
+            ) : null}
+          </>
+        )}
+
+        {tab === 'effects' && (
+          <>
+            <Label text="Depth effect" />
+            <Slider label="Behind subject" value={c.overlap} min={0} max={1} format={pct} onChange={(v) => setClock({ overlap: v })} />
+            <Text style={s.small}>100% = the subject fully covers the clock. Lower it to let the clock show through.</Text>
+            <Label text="Shadow" />
+            <Row>
+              {(['none', 'soft', 'strong'] as const).map((sh) => (
+                <Chip key={sh} label={cap(sh)} active={c.shadow === sh} onPress={() => setClock({ shadow: sh })} />
               ))}
             </Row>
-            <Row style={{ marginTop: space(4) }}>
-              {clockColors.map((c) => (
-                <Pressable
-                  key={c}
-                  onPress={() => setClock({ color: c })}
-                  style={[s.swatch, { backgroundColor: c }, config.clock.color === c && s.swatchOn]}
-                />
-              ))}
-            </Row>
-            <View style={{ marginTop: space(3) }}>
-              <Stepper label="Size" value={config.clock.scale} min={0.5} max={1.8} step={0.05} onChange={(v) => setClock({ scale: v })} />
-              <Stepper label="Position" value={config.clock.y} min={0.02} max={0.7} step={0.02} onChange={(v) => setClock({ y: v })} />
-            </View>
-            <Toggle label="Show date" value={config.clock.showDate} onChange={(v) => setClock({ showDate: v })} />
-            <Toggle label="24-hour" value={config.clock.use24h} onChange={(v) => setClock({ use24h: v })} />
-            <Text style={s.help}>The subject is drawn over the clock, so it looks like the clock sits behind them.</Text>
+            <Slider label="Glow" value={c.glow} min={0} max={1} format={pct} onChange={(v) => setClock({ glow: v })} />
+            <Slider label="Dim photo" value={config.dim} min={0} max={0.6} format={pct} onChange={(v) => setConfig((x) => ({ ...x, dim: v }))} />
+          </>
+        )}
+
+        {tab === 'info' && (
+          <>
+            <Toggle label="Greeting (Good morning…)" value={config.info.greeting} onChange={(v) => setInfo({ greeting: v })} />
+            <Toggle label="Battery" value={config.info.battery} onChange={(v) => setInfo({ battery: v })} />
+            <Toggle label="Next alarm" value={config.info.alarm} onChange={(v) => setInfo({ alarm: v })} />
+            <Toggle label="Day progress" value={config.info.dayProgress} onChange={(v) => setInfo({ dayProgress: v })} />
+            <Text style={s.help}>
+              Shown in a small line under the clock, in the date's font and colour. All of it is read on the phone —
+              no internet needed.
+            </Text>
           </>
         )}
 
@@ -182,9 +413,7 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
               <Chip label="Undo" onPress={undo} />
               <Chip label="Reset" onPress={resetMask} />
             </Row>
-            <View style={{ marginTop: space(3) }}>
-              <Stepper label="Brush size" value={brushSize} min={8} max={120} step={4} format={(v) => `${v}px`} onChange={setBrushSize} />
-            </View>
+            <Slider label="Brush size" value={brushSize} min={8} max={120} step={2} format={(v) => `${Math.round(v)}px`} onChange={setBrushSize} />
             <Text style={s.help}>
               Paint over the preview. Brush adds to the subject (it will cover the clock); Erase removes areas that should
               sit behind the clock.
@@ -201,20 +430,10 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
 
         {tab === 'motion' && (
           <>
-            <Toggle
-              label="3D parallax (gyroscope)"
-              value={config.parallax.enabled}
-              onChange={(v) => setConfig((c) => ({ ...c, parallax: { ...c.parallax, enabled: v } }))}
-            />
-            <Stepper
-              label="Strength"
-              value={config.parallax.strength}
-              min={0.2}
-              max={2}
-              step={0.1}
-              onChange={(v) => setConfig((c) => ({ ...c, parallax: { ...c.parallax, strength: v } }))}
-            />
-            <Stepper label="Dim photo" value={config.dim} min={0} max={0.6} step={0.05} onChange={(v) => setConfig((c) => ({ ...c, dim: v }))} />
+            <Toggle label="3D parallax (gyroscope)" value={config.parallax.enabled}
+              onChange={(v) => setConfig((x) => ({ ...x, parallax: { ...x.parallax, enabled: v } }))} />
+            <Slider label="Strength" value={config.parallax.strength} min={0.2} max={2} format={(v) => `${v.toFixed(1)}×`}
+              onChange={(v) => setConfig((x) => ({ ...x, parallax: { ...x.parallax, strength: v } }))} />
             <Text style={s.help}>Tilt your phone to preview. Near layers move more than far ones.</Text>
           </>
         )}
@@ -222,21 +441,58 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
         {tab === 'export' && (
           <View style={{ gap: space(3) }}>
             <Button title="Set as live wallpaper (ticking clock + 3D)" onPress={setLive} loading={busy === 'live'} />
+            <Text style={s.small}>
+              Live is the only way to get a clock that keeps the right time: it is redrawn every minute, and when the time,
+              time zone or date changes.
+            </Text>
+            <Label text="Static image" />
+            <Toggle label="Include clock (frozen at current time)" value={staticClock} onChange={setStaticClock} />
             <Row>
               <Button variant="ghost" title="Home" onPress={() => setStatic('home')} loading={busy === 'static'} style={{ flex: 1 }} />
               <Button variant="ghost" title="Lock" onPress={() => setStatic('lock')} loading={busy === 'static'} style={{ flex: 1 }} />
               <Button variant="ghost" title="Both" onPress={() => setStatic('both')} loading={busy === 'static'} style={{ flex: 1 }} />
             </Row>
             <Button variant="ghost" title="Save PNG to gallery" onPress={saveGallery} loading={busy === 'save'} />
-            <Text style={s.help}>
-              Live wallpaper renders a real clock behind your subject. Static/gallery exports are rendered at your screen
-              resolution ({exportSize().w}×{exportSize().h}).
-            </Text>
+            <Text style={s.small}>Images are rendered at your screen resolution ({exportSize().w}×{exportSize().h}).</Text>
           </View>
         )}
       </ScrollView>
     </View>
   );
+}
+
+/** Put the clock just behind the top of the subject's head (mapped through the same cover-fit as the renderer). */
+function autoPlace(
+  cfg: WallpaperConfig,
+  project: ProcessResult,
+  image: { width: number; height: number },
+  w: number,
+  h: number
+): WallpaperConfig {
+  const subj = project.subject;
+  if (!subj) return cfg;
+  const over = cfg.parallax.enabled ? OVERSCAN : 1;
+  const scale = Math.max(w / image.width, h / image.height) * over;
+  const top = (h - image.height * scale) / 2;
+  const left = (w - image.width * scale) / 2;
+  const headY = (top + subj.top * image.height * scale) / h;
+  const headX = (left + subj.centerX * image.width * scale) / w;
+
+  const L = computeLayout(cfg, w, h);
+  const box = clockBox(cfg, L, w);
+  const clockH = (box.bottom - box.top) / h;
+  // The clock's lower third tucks behind the head; keep room for a date above it.
+  let y = headY - clockH * 0.66;
+  const minY = cfg.date.show && cfg.date.attached && cfg.date.position === 'above' ? 0.09 : 0.05;
+  y = Math.max(minY, Math.min(0.7, y));
+  const x = cfg.clock.align === 'center' ? Math.min(0.7, Math.max(0.3, headX)) : cfg.clock.x;
+  return { ...cfg, clock: { ...cfg.clock, x: Math.abs(x - 0.5) < 0.06 ? 0.5 : x, y } };
+}
+
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function Label({ text }: { text: string }) {
+  return <Text style={s.label}>{text}</Text>;
 }
 
 function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
@@ -248,6 +504,91 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
   );
 }
 
+function Swatches({ colors: list, value, onChange }: { colors: string[]; value: string; onChange: (c: string) => void }) {
+  return (
+    <Row>
+      {list.map((col) => (
+        <Pressable key={col} onPress={() => onChange(col)}
+          style={[s.swatch, { backgroundColor: col }, value.toUpperCase() === col && s.swatchOn]} />
+      ))}
+    </Row>
+  );
+}
+
+function AlignChips({ value, onChange }: { value: Align; onChange: (a: Align) => void }) {
+  return (
+    <Row>
+      {(['left', 'center', 'right'] as const).map((a) => (
+        <Chip key={a} label={cap(a)} active={value === a} onPress={() => onChange(a)} />
+      ))}
+    </Row>
+  );
+}
+
+/** A style preset previewed in its own font. */
+function StyleCard({ style, active, color, onPress }: { style: ClockStyle; active: boolean; color: string; onPress: () => void }) {
+  const tint = style.color ?? color;
+  const font = fontProps(style.fontId ?? 'light');
+  let sample: React.ReactNode;
+  if (style.kind === 'analog') {
+    sample = (
+      <View style={s.analogFace}>
+        <View style={[s.hand, { height: 12, transform: [{ rotate: '-60deg' }, { translateY: -6 }] }]} />
+        <View style={[s.hand, { height: 16, transform: [{ rotate: '90deg' }, { translateY: -8 }] }]} />
+      </View>
+    );
+  } else if (style.kind === 'flip') {
+    sample = (
+      <View style={{ flexDirection: 'row', gap: 3 }}>
+        {['12', '45'].map((t) => (
+          <View key={t} style={s.flipCard}>
+            <Text style={[s.flipText, font, { color: tint }]}>{t}</Text>
+          </View>
+        ))}
+      </View>
+    );
+  } else if (style.kind === 'stacked') {
+    sample = (
+      <Text style={[s.cardSample, font, { color: tint, fontSize: 17, lineHeight: 17, textAlign: 'center' }]}>
+        {'12\n45'}
+      </Text>
+    );
+  } else {
+    const sep = style.separator ?? ':';
+    sample = (
+      <Text
+        style={[
+          s.cardSample,
+          font,
+          { color: tint },
+          style.outline && { color: 'transparent', textShadowColor: tint, textShadowRadius: 1 },
+          style.glow ? { textShadowColor: tint, textShadowRadius: 8 } : null,
+          style.fill === 'glass' && { opacity: 0.65 },
+        ]}
+        numberOfLines={1}
+      >
+        {style.fill === 'duo' ? (
+          <>
+            12<Text style={{ color: style.color2 ?? tint }}>{sep}45</Text>
+          </>
+        ) : style.fill === 'gradient' ? (
+          <>
+            12{sep}<Text style={{ color: style.color2 ?? tint }}>45</Text>
+          </>
+        ) : (
+          `12${sep}45`
+        )}
+      </Text>
+    );
+  }
+  return (
+    <Pressable onPress={onPress} style={[s.styleCard, active && s.cardOn]}>
+      <View style={s.cardSampleWrap}>{sample}</View>
+      <Text style={s.cardLabel}>{style.label}</Text>
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space(5), paddingVertical: space(3) },
@@ -255,13 +596,30 @@ const s = StyleSheet.create({
   badge: { color: colors.textFaint, fontSize: 11 },
   previewWrap: { alignItems: 'center' },
   working: { position: 'absolute', bottom: space(3), color: colors.text, backgroundColor: 'rgba(0,0,0,0.7)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, fontSize: 12 },
+  gestureHint: { color: colors.textFaint, fontSize: 11, marginTop: space(1.5) },
   // flexGrow 0: a horizontal ScrollView otherwise stretches vertically and inflates the chips
   tabsBar: { flexGrow: 0, flexShrink: 0 },
-  tabs: { gap: space(2), paddingHorizontal: space(5), paddingVertical: space(4), alignItems: 'center' },
+  tabs: { gap: space(2), paddingHorizontal: space(5), paddingVertical: space(3), alignItems: 'center' },
   panel: { flex: 1, paddingHorizontal: space(5) },
-  swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
+  label: { color: colors.textFaint, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', marginTop: space(4), marginBottom: space(2) },
+  swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: colors.border },
   swatchOn: { borderWidth: 3, borderColor: colors.accent },
   toggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space(2) },
   toggleLabel: { color: colors.text, fontSize: 14 },
   help: { color: colors.textDim, fontSize: 13, lineHeight: 19, marginTop: space(3) },
+  small: { color: colors.textFaint, fontSize: 12, lineHeight: 17, marginTop: space(1.5) },
+  styleCard: { width: 92, height: 84, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'space-between', paddingVertical: space(2) },
+  cardOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  cardSampleWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  cardSample: { fontSize: 24, includeFontPadding: false },
+  cardLabel: { color: colors.textDim, fontSize: 11 },
+  analogFace: { width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  hand: { position: 'absolute', width: 2, backgroundColor: '#fff', borderRadius: 1 },
+  flipCard: { backgroundColor: '#161618', borderRadius: 5, paddingHorizontal: 4, paddingVertical: 2 },
+  flipText: { fontSize: 18, includeFontPadding: false },
+  fontCard: { width: 64, height: 64, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  fontSample: { color: colors.text, fontSize: 24, includeFontPadding: false },
+  fontLabel: { color: colors.textFaint, fontSize: 10, marginTop: 2 },
+  presetChip: { paddingHorizontal: space(4), paddingVertical: space(2), borderRadius: 999, backgroundColor: colors.surfaceHi, borderWidth: 1, borderColor: colors.border },
+  presetText: { color: colors.text, fontSize: 13 },
 });

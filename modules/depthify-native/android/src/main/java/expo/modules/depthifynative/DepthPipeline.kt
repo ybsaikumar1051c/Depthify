@@ -6,6 +6,7 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+
 import android.graphics.Path
 import org.json.JSONArray
 import java.io.File
@@ -55,8 +56,14 @@ class DepthPipeline(private val context: Context) {
     val fgFile = ImageIO.savePng(cutout(source, ImageIO.grayValues(maskBmp)), File(projectDir, "fg_0.png"))
     val midFile = ImageIO.savePng(midLayer(source, depth), File(projectDir, "mid.png"))
 
+    // 4) Helpers for the editor: where the subject's head is (auto-place clock) + photo colour palette
+    val subject = subjectAnchor(mask, w, h)
+    val palette = palette(source)
+
     depthBmp.recycle(); maskBmp.recycle(); source.recycle()
     return mapOf(
+      "subject" to subject,
+      "palette" to palette,
       "projectDir" to projectDir.absolutePath,
       "width" to w,
       "height" to h,
@@ -120,6 +127,71 @@ class DepthPipeline(private val context: Context) {
     val file = ImageIO.savePng(out, File(projectDir, "fg_${System.currentTimeMillis()}.png"))
     source.recycle(); mask.recycle(); out.recycle()
     return file.absolutePath
+  }
+
+  // ---------- editor helpers ----------
+
+  /**
+   * Top of the subject and the horizontal centre of its top part (≈ head), in 0..1 image coordinates.
+   * Used to auto-place the clock so the subject's head overlaps it. Null when there is no clear subject.
+   */
+  private fun subjectAnchor(mask: FloatArray, w: Int, h: Int): Map<String, Double>? {
+    val minPixels = (w * 0.01f).toInt().coerceAtLeast(3)
+    var top = -1
+    for (y in 0 until h) {
+      var n = 0
+      val row = y * w
+      for (x in 0 until w) if (mask[row + x] > 0.5f) n++
+      if (n >= minPixels) { top = y; break }
+    }
+    if (top < 0) return null
+    val band = (h * 0.06f).toInt().coerceAtLeast(4)
+    var sum = 0.0
+    var count = 0
+    for (y in top until minOf(h, top + band)) {
+      val row = y * w
+      for (x in 0 until w) if (mask[row + x] > 0.5f) { sum += x; count++ }
+    }
+    if (count == 0) return null
+    return mapOf("top" to top.toDouble() / h, "centerX" to sum / count / w)
+  }
+
+  /** Up to 6 vivid, distinct colours from the photo, for "clock colour from wallpaper". */
+  private fun palette(source: Bitmap): List<String> {
+    val small = Bitmap.createScaledBitmap(source, 48, 48, true)
+    val px = IntArray(48 * 48)
+    small.getPixels(px, 0, 48, 0, 0, 48, 48)
+    if (small !== source) small.recycle()
+    // 4 bits per channel histogram, weighted towards saturated / bright colours
+    val score = HashMap<Int, Double>()
+    val hsv = FloatArray(3)
+    for (c in px) {
+      Color.colorToHSV(c, hsv)
+      if (hsv[2] < 0.18f) continue
+      val key = ((c shr 20) and 0xF shl 8) or ((c shr 12) and 0xF shl 4) or ((c shr 4) and 0xF)
+      score[key] = (score[key] ?: 0.0) + 0.3 + hsv[1] + hsv[2] * 0.5
+    }
+    val picked = mutableListOf<FloatArray>()
+    val out = mutableListOf<String>()
+    for ((key, _) in score.entries.sortedByDescending { it.value }) {
+      val r = ((key shr 8) and 0xF) * 17
+      val g = ((key shr 4) and 0xF) * 17
+      val b = (key and 0xF) * 17
+      val c = Color.rgb(r, g, b)
+      Color.colorToHSV(c, hsv)
+      // make it a readable clock colour: keep hue, lift brightness
+      val v = floatArrayOf(hsv[0], (hsv[1] * 0.9f).coerceAtMost(0.85f), maxOf(hsv[2], 0.85f))
+      if (picked.any { hueDist(it[0], v[0]) < 28f && kotlin.math.abs(it[1] - v[1]) < 0.3f }) continue
+      picked += v
+      out += String.format("#%06X", 0xFFFFFF and Color.HSVToColor(v))
+      if (out.size >= 6) break
+    }
+    return out
+  }
+
+  private fun hueDist(a: Float, b: Float): Float {
+    val d = kotlin.math.abs(a - b) % 360f
+    return if (d > 180f) 360f - d else d
   }
 
   // ---------- image ops ----------

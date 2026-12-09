@@ -8,9 +8,12 @@ Android app that turns a photo into a depth-effect wallpaper. The clock sits **b
 | AI subject cut-out (U²-Net portable, ONNX) | same |
 | Clock-behind-subject effect | `DepthRenderer.kt` (draw order: background → mid → **clock** → subject) |
 | 3D gyroscope parallax | `TiltSensor.kt` (Kotlin), `useTilt.ts` + `WallpaperPreview.tsx` |
-| Live wallpaper (ticking clock) | `DepthWallpaperService.kt` |
+| Live wallpaper (clock synced to system time, time zone and date changes) | `DepthWallpaperService.kt`, `ClockRenderer.kt` |
+| Drag / pinch / twist the clock and date, alignment, no-overlap snapping | `WallpaperPreview.tsx`, `src/clockLayout.ts` ⇄ `ClockLayout` in `ClockRenderer.kt` |
 | Manual brush / erase / undo | `WallpaperPreview.tsx` (touch) → `DepthPipeline.applyStrokes` |
-| Custom clock styles (6) | `src/clockStyles.ts` ⇄ `WallpaperConfig.kt` |
+| 19 clock styles (digital, tall, glass, vertical, neon, luxury, gradient, two-tone, outline, flip, analog…), 16 fonts | `src/clockStyles.ts`, `src/fonts.ts` ⇄ `Fonts.kt`, `ClockRenderer.kt` |
+| Date editor (9 formats, font, size, colour, spacing, attached/free) and info line (greeting, battery, alarm, day progress) | `EditorScreen.tsx`, `ClockRenderer.kt` |
+| Saved wallpapers (reopen and edit) and clock presets | `EditorScreen.tsx` autosave → `state.json`; presets in the app's private store |
 | Export: PNG to gallery, static home/lock, live | `DepthifyNativeModule.kt` |
 | Dark AMOLED UI | `src/theme.ts` (pure `#000` surfaces) |
 
@@ -18,8 +21,8 @@ Stack: Expo SDK 52 (prebuild + dev client, **not** Expo Go), React Native 0.76, 
 
 ```
 App.tsx                         screen switch (Home ⇄ Editor)
-src/screens/                    HomeScreen (pick photo), EditorScreen (Clock/Brush/Depth/3D/Export tabs)
-src/components/                 WallpaperPreview (layers+parallax+brush), ClockPreview (SVG), ui
+src/screens/                    HomeScreen (pick photo, saved wallpapers), EditorScreen (Clock/Date/Effects/Info/Brush/Depth/3D/Export)
+src/components/                 WallpaperPreview (layers+parallax+brush+gestures), ClockLayer (SVG mirror of ClockRenderer.kt), Slider, ui
 modules/depthify-native/        local Expo module, autolinked
   index.ts                      typed JS API
   android/src/main/java/...     Kotlin: AI pipeline, renderer, wallpaper service, gyroscope
@@ -151,8 +154,7 @@ To swap in a stronger model, such as Depth Anything V2 Small ONNX (Apache-2.0), 
 
 - **Lock screen clock:** Android doesn't let apps hide the system lock-screen clock. The ticking clock behind the subject works best on the home screen, or on lock screens that let you choose a minimal clock.
 - Parallax uses 3 layers, 2.5D, without inpainting. At high strength you can see a faint edge "ghost" behind the subject. Next step: an OpenGL ES depth-displacement shader with background inpainting (for example LaMa ONNX).
-- Static and gallery exports freeze the clock at the export time, as expected for a still image.
-- There's no project history yet. Each photo is a new project in the app's private storage.
+- Static images can't tick. That is why static home/lock exports leave the clock out by default; only the live wallpaper keeps the right time.
 
 ## Licenses
 

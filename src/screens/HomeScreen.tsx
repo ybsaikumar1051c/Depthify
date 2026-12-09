@@ -1,12 +1,51 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
-import { Depthify, type ProcessResult } from '../../modules/depthify-native';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Depthify, fileUri, type ProcessResult, type SavedProject } from '../../modules/depthify-native';
+import { normalizeConfig } from '../clockStyles';
 import { Button } from '../components/ui';
+import type { ProjectState } from './EditorScreen';
 import { colors, space } from '../theme';
 
-export function HomeScreen({ onProject }: { onProject: (p: ProcessResult) => void }) {
+export function HomeScreen({
+  onProject,
+  onOpenSaved,
+}: {
+  onProject: (p: ProcessResult) => void;
+  onOpenSaved: (s: ProjectState) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const models = useMemo(() => Depthify.getModelStatus(), []);
+  const [saved, setSaved] = useState<SavedProject[]>(() => {
+    try {
+      return Depthify.listProjects();
+    } catch {
+      return [];
+    }
+  });
+
+  const openSaved = (p: SavedProject) => {
+    try {
+      const raw = Depthify.loadProjectState(p.projectDir);
+      if (!raw) throw new Error('This wallpaper has no saved state.');
+      const st = JSON.parse(raw) as ProjectState;
+      onOpenSaved({ ...st, config: normalizeConfig(st.config) });
+    } catch (e: any) {
+      Alert.alert('Could not open', String(e?.message ?? e));
+    }
+  };
+
+  const remove = (p: SavedProject) =>
+    Alert.alert('Delete this wallpaper?', 'Its layers and settings are removed from the app. A live wallpaper already in use keeps its own copy.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          await Depthify.deleteProject(p.projectDir).catch(() => {});
+          setSaved((list) => list.filter((x) => x.projectDir !== p.projectDir));
+        },
+      },
+    ]);
 
   /** legacy = Android's classic file chooser (works with any gallery/file app) instead of the system photo picker. */
   const pick = async (legacy = false) => {
@@ -51,6 +90,20 @@ export function HomeScreen({ onProject }: { onProject: (p: ProcessResult) => voi
           Browse files instead
         </Text>
       )}
+
+      {saved.length > 0 && !busy ? (
+        <View style={{ marginTop: space(8) }}>
+          <Text style={s.cardTitle}>Your wallpapers</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(3) }}>
+            {saved.map((p) => (
+              <Pressable key={p.projectDir} onPress={() => openSaved(p)} onLongPress={() => remove(p)}>
+                <Image source={{ uri: `${fileUri(p.source)}?t=${p.modified}` }} style={s.thumb} />
+              </Pressable>
+            ))}
+          </ScrollView>
+          <Text style={s.note}>Tap to edit · long-press to delete</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -78,5 +131,6 @@ const s = StyleSheet.create({
   modelState: { fontSize: 12 },
   note: { color: colors.textFaint, fontSize: 12, marginTop: space(3) },
   hint: { color: colors.textFaint, textAlign: 'center', marginTop: space(3), fontSize: 12 },
+  thumb: { width: 78, height: 140, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   link: { color: colors.textDim, textAlign: 'center', marginTop: space(4), fontSize: 13, padding: space(2) },
 });

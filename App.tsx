@@ -2,14 +2,22 @@ import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, StatusBar as RNStatusBar, StyleSheet, Text, View } from 'react-native';
-import type { ProcessResult } from './modules/depthify-native';
-import { EditorScreen } from './src/screens/EditorScreen';
+import { EditorScreen, type ProjectState } from './src/screens/EditorScreen';
+import type { ProcessResult, WallpaperConfig } from './modules/depthify-native';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { colors } from './src/theme';
 
 export default function App() {
-  const [project, setProject] = useState<ProcessResult | null>(null);
-  const close = useCallback(() => setProject(null), []);
+  const [open, setOpen] = useState<{
+    project: ProcessResult;
+    initial?: { config: WallpaperConfig; mask: string; foreground: string };
+  } | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  const openSaved = useCallback(
+    (st: ProjectState) =>
+      setOpen({ project: st.result, initial: { config: st.config, mask: st.mask, foreground: st.foreground } }),
+    []
+  );
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.bg).catch(() => {});
@@ -26,7 +34,11 @@ export default function App() {
   return (
     <View style={s.root}>
       <StatusBar style="light" backgroundColor={colors.bg} />
-      {project ? <EditorScreen project={project} onClose={close} /> : <HomeScreen onProject={setProject} />}
+      {open ? (
+        <EditorScreen key={open.project.projectDir} project={open.project} initial={open.initial} onClose={close} />
+      ) : (
+        <HomeScreen onProject={(project) => setOpen({ project })} onOpenSaved={openSaved} />
+      )}
     </View>
   );
 }

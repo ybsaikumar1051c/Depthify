@@ -1,29 +1,29 @@
 package expo.modules.depthifynative
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.math.max
 
 /**
- * Draws the depth wallpaper:  background  ->  mid-depth layer  ->  CLOCK  ->  subject.
- * Because the subject is drawn after the clock, the clock appears to sit *behind* the person/object
- * (the "clock overlap" depth effect). Each layer moves by a different amount with tilt (3D parallax).
+ * Draws the depth wallpaper:  background -> mid-depth layer -> CLOCK -> subject  [-> clock again, partly].
+ * Because the subject is drawn after the clock, the clock appears to sit *behind* the person/object.
+ * The optional second clock pass (opacity = 1 - overlap) lets users choose how much the subject covers it.
+ * Each layer moves by a different amount with tilt (3D parallax).
  */
 class DepthRenderer(
+  context: Context,
   private val background: Bitmap,
   private val mid: Bitmap?,
   private val subject: Bitmap?,
   var config: WallpaperConfig
 ) {
   companion object {
-    /** How much each layer moves relative to the max shift. Far = small, near = large. */
+    /** How much each layer moves relative to the max shift. Far = small, near = large. Mirror: src/clockStyles.ts */
     const val F_BACKGROUND = 0.25f
     const val F_MID = 0.55f
     const val F_CLOCK = 0.45f
@@ -32,13 +32,9 @@ class DepthRenderer(
     const val MAX_SHIFT = 0.035f // fraction of screen width at full tilt
   }
 
+  private val clock = ClockRenderer(context)
   private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private val dimPaint = Paint()
-  private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-  private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    textAlign = Paint.Align.CENTER
-    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-  }
   private val rect = RectF()
 
   fun draw(canvas: Canvas, w: Int, h: Int, tiltX: Float, tiltY: Float, now: Date, drawClock: Boolean = true) {
@@ -65,46 +61,9 @@ class DepthRenderer(
       dimPaint.color = Color.argb((config.dim * 255).toInt(), 0, 0, 0)
       canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), dimPaint)
     }
-    if (drawClock) drawClock(canvas, w, h, sx * F_CLOCK, sy * F_CLOCK, now)
+    if (drawClock) clock.draw(canvas, w, h, config, now, sx * F_CLOCK, sy * F_CLOCK)
     layer(subject, F_SUBJECT)
-  }
-
-  private fun drawClock(canvas: Canvas, w: Int, h: Int, dx: Float, dy: Float, now: Date) {
-    val style = config.style
-    val size = w * style.size * config.scale
-    clockPaint.apply {
-      typeface = Typeface.create(style.family, if (style.bold) Typeface.BOLD else Typeface.NORMAL)
-      textSize = size
-      color = config.color
-      letterSpacing = style.letterSpacing
-      if (style.outline) {
-        this.style = Paint.Style.STROKE
-        strokeWidth = size * 0.022f
-      } else {
-        this.style = Paint.Style.FILL
-      }
-    }
-    val cx = w / 2f + dx
-    var y = h * config.y + dy
-
-    if (config.showDate) {
-      datePaint.textSize = w * 0.045f
-      datePaint.color = config.color
-      y += datePaint.textSize
-      canvas.drawText(SimpleDateFormat("EEE, d MMMM", Locale.getDefault()).format(now), cx, y, datePaint)
-      y += datePaint.textSize * 0.35f
-    }
-
-    val hours = SimpleDateFormat(if (config.use24h) "HH" else "h", Locale.getDefault()).format(now)
-    val minutes = SimpleDateFormat("mm", Locale.getDefault()).format(now)
-    val fm = clockPaint.fontMetrics
-    val lineH = (fm.descent - fm.ascent) * if (style.stacked) 0.78f else 1f
-    y += -fm.ascent * (if (style.stacked) 0.85f else 0.92f)
-    if (style.stacked) {
-      canvas.drawText(hours, cx, y, clockPaint)
-      canvas.drawText(minutes, cx, y + lineH, clockPaint)
-    } else {
-      canvas.drawText("$hours:$minutes", cx, y, clockPaint)
-    }
+    val front = 1f - config.clock.overlap
+    if (drawClock && front > 0.003f) clock.draw(canvas, w, h, config, now, sx * F_CLOCK, sy * F_CLOCK, front)
   }
 }

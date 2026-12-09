@@ -43,6 +43,63 @@ class DepthifyNativeModule : Module() {
 
     Function("getModelStatus") { pipeline.modelStatus() }
 
+    // ---- Clock text & fonts (so the preview matches the wallpaper exactly) ----
+    /** fontId -> { ascent, descent } per 1px of font size, measured with the real typefaces. */
+    Function("getFontMetrics") {
+      Fonts.all.keys.associateWith { id ->
+        val (a, d) = Fonts.metrics(context.assets, id)
+        mapOf("ascent" to a, "descent" to d)
+      }
+    }
+
+    /** Live system time/date/info strings for a config: what the wallpaper would draw right now. */
+    Function("clockSnapshot") { configJson: String ->
+      ClockText.snapshot(context, WallpaperConfig.fromJson(configJson)).toMap()
+    }
+
+    // ---- Saved wallpapers (one folder per project) & presets ----
+    Function("listProjects") {
+      val root = File(context.filesDir, "depthify/projects")
+      (root.listFiles() ?: emptyArray())
+        .filter { it.isDirectory && File(it, "state.json").exists() && File(it, "source.jpg").exists() }
+        .sortedByDescending { File(it, "state.json").lastModified() }
+        .map {
+          mapOf(
+            "projectDir" to it.absolutePath,
+            "source" to File(it, "source.jpg").absolutePath,
+            "modified" to File(it, "state.json").lastModified().toDouble()
+          )
+        }
+    }
+
+    Function("loadProjectState") { projectDir: String ->
+      val f = File(safeProjectDir(projectDir), "state.json")
+      if (f.exists()) f.readText() else null
+    }
+
+    AsyncFunction("saveProjectState") { projectDir: String, json: String ->
+      val dir = safeProjectDir(projectDir)
+      val tmp = File(dir, "state.json.tmp")
+      tmp.writeText(json)
+      tmp.renameTo(File(dir, "state.json"))
+      true
+    }
+
+    AsyncFunction("deleteProject") { projectDir: String ->
+      safeProjectDir(projectDir).deleteRecursively()
+    }
+
+    /** Small JSON key-value store (clock presets etc.) in the app's private storage. */
+    Function("readStore") { name: String ->
+      val f = storeFile(name)
+      if (f.exists()) f.readText() else null
+    }
+
+    AsyncFunction("writeStore") { name: String, json: String ->
+      storeFile(name).writeText(json)
+      true
+    }
+
     // ---- Photo picker ----
     /**
      * Opens Android's system photo picker (no storage permission needed) and resolves with a content:// URI,
@@ -95,6 +152,7 @@ class DepthifyNativeModule : Module() {
       val layers = JSONObject(layersJson)
       val bg = ImageIO.load(layers.getString("source"))
       val renderer = DepthRenderer(
+        context,
         bg,
         ImageIO.loadOrNull(layers.optString("mid")),
         ImageIO.loadOrNull(layers.optString("foreground")),
@@ -189,6 +247,19 @@ class DepthifyNativeModule : Module() {
 
   companion object {
     private const val PICK_REQUEST = 0xD3F7
+  }
+
+  /** Only allow paths inside our own projects folder. */
+  private fun safeProjectDir(path: String): File {
+    val root = File(context.filesDir, "depthify/projects").canonicalFile
+    val dir = File(ImageIO.toPath(path)).canonicalFile
+    require(dir.parentFile == root && dir.isDirectory) { "Not a Depthify project: $path" }
+    return dir
+  }
+
+  private fun storeFile(name: String): File {
+    require(name.matches(Regex("[a-z0-9_-]{1,40}"))) { "Bad store name" }
+    return File(context.filesDir, "depthify/store").apply { mkdirs() }.let { File(it, "$name.json") }
   }
 
   private fun copyOrDelete(src: String?, dest: File) {

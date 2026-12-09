@@ -1,13 +1,18 @@
 package expo.modules.depthifynative
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
 import java.io.File
 import java.util.Date
+import java.util.TimeZone
 
 /** Where the app hands layers + config to the live wallpaper. */
 object LiveStore {
@@ -20,8 +25,13 @@ object LiveStore {
 
 /**
  * Live wallpaper: a real, ticking clock that sits behind the subject, with gyroscope parallax.
- * Renders with a hardware-accelerated canvas; runs at ~45 fps only while visible and only when
- * parallax is on, otherwise it redraws once per minute.
+ *
+ * Clock sync: every frame reads the live system clock + default time zone, and a BroadcastReceiver
+ * redraws immediately on TIME_TICK (every minute), manual time changes, time-zone / date / locale changes,
+ * and when the screen turns on or the user unlocks. No app restart is ever needed.
+ *
+ * Frame pacing: ~45 fps only while visible with parallax on; otherwise once per minute
+ * (or once per second for an analog clock with a seconds hand).
  */
 class DepthWallpaperService : WallpaperService() {
 
@@ -35,15 +45,56 @@ class DepthWallpaperService : WallpaperService() {
     private var tiltX = 0f
     private var tiltY = 0f
     private val tilt = TiltSensor(this@DepthWallpaperService) { x, y -> tiltX = x; tiltY = y }
+    private var receiverRegistered = false
+
+    private val timeReceiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        if (intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
+          // Make sure java.util picks up the new zone in this process.
+          TimeZone.setDefault(null)
+        }
+        if (intent?.action == Intent.ACTION_SCREEN_ON || intent?.action == Intent.ACTION_USER_PRESENT) {
+          reloadIfChanged()
+        }
+        // Redraw now and re-align the minute schedule to the (possibly new) wall clock.
+        handler.removeCallbacks(frame)
+        if (visible) handler.post(frame) else handler.post { drawFrame() }
+      }
+    }
 
     private val frame = object : Runnable {
       override fun run() {
         drawFrame()
         if (!visible) return
-        val parallax = renderer?.config?.parallax == true
-        val delay = if (parallax) 22L else 60_000L - (System.currentTimeMillis() % 60_000L) + 20L
+        val cfg = renderer?.config
+        val now = System.currentTimeMillis()
+        val delay = when {
+          cfg?.parallax == true -> 22L
+          cfg != null && cfg.clock.kind == ClockKind.ANALOG && cfg.clock.seconds -> 1000L - (now % 1000L) + 5L
+          else -> 60_000L - (now % 60_000L) + 20L
+        }
         handler.postDelayed(this, delay)
       }
+    }
+
+    override fun onCreate(surfaceHolder: SurfaceHolder?) {
+      super.onCreate(surfaceHolder)
+      val filter = IntentFilter().apply {
+        addAction(Intent.ACTION_TIME_TICK)
+        addAction(Intent.ACTION_TIME_CHANGED)
+        addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        addAction(Intent.ACTION_DATE_CHANGED)
+        addAction(Intent.ACTION_LOCALE_CHANGED)
+        addAction(Intent.ACTION_SCREEN_ON)
+        addAction(Intent.ACTION_USER_PRESENT)
+      }
+      // System broadcasts only; NOT_EXPORTED keeps other apps from poking the receiver.
+      if (Build.VERSION.SDK_INT >= 33) {
+        registerReceiver(timeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+      } else {
+        registerReceiver(timeReceiver, filter)
+      }
+      receiverRegistered = true
     }
 
     override fun onVisibilityChanged(isVisible: Boolean) {
@@ -73,6 +124,10 @@ class DepthWallpaperService : WallpaperService() {
     override fun onDestroy() {
       handler.removeCallbacks(frame)
       tilt.stop()
+      if (receiverRegistered) {
+        runCatching { unregisterReceiver(timeReceiver) }
+        receiverRegistered = false
+      }
       super.onDestroy()
     }
 
@@ -85,6 +140,7 @@ class DepthWallpaperService : WallpaperService() {
       if (stamp == loadedStamp && renderer != null) return
       loadedStamp = stamp
       renderer = DepthRenderer(
+        context = ctx,
         background = ImageIO.load(bg.absolutePath),
         mid = ImageIO.loadOrNull(LiveStore.mid(ctx).absolutePath),
         subject = ImageIO.loadOrNull(LiveStore.subject(ctx).absolutePath),
@@ -93,7 +149,7 @@ class DepthWallpaperService : WallpaperService() {
     }
 
     private fun drawFrame() {
-      val holder = surfaceHolder
+      val holder = surfaceHolder ?: return
       var canvas: Canvas? = null
       try {
         canvas = try { holder.lockHardwareCanvas() } catch (_: Exception) { holder.lockCanvas() }
@@ -104,6 +160,8 @@ class DepthWallpaperService : WallpaperService() {
         } else {
           r.draw(canvas, canvas.width, canvas.height, tiltX, tiltY, Date())
         }
+      } catch (_: Exception) {
+        // never crash the wallpaper process
       } finally {
         if (canvas != null) try { holder.unlockCanvasAndPost(canvas) } catch (_: Exception) {}
       }
