@@ -141,7 +141,7 @@ export function EditorScreen({ project, onClose }: { project: ProcessResult; onC
         {busy === 'mask' ? <Text style={s.working}>Refining mask…</Text> : null}
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabsBar} contentContainerStyle={s.tabs}>
         {TABS.map((t) => (
           <Chip key={t.id} label={t.label} active={tab === t.id} onPress={() => setTab(t.id)} />
         ))}
@@ -255,7 +255,9 @@ const s = StyleSheet.create({
   badge: { color: colors.textFaint, fontSize: 11 },
   previewWrap: { alignItems: 'center' },
   working: { position: 'absolute', bottom: space(3), color: colors.text, backgroundColor: 'rgba(0,0,0,0.7)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, fontSize: 12 },
-  tabs: { gap: space(2), paddingHorizontal: space(5), paddingVertical: space(4) },
+  // flexGrow 0: a horizontal ScrollView otherwise stretches vertically and inflates the chips
+  tabsBar: { flexGrow: 0, flexShrink: 0 },
+  tabs: { gap: space(2), paddingHorizontal: space(5), paddingVertical: space(4), alignItems: 'center' },
   panel: { flex: 1, paddingHorizontal: space(5) },
   swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
   swatchOn: { borderWidth: 3, borderColor: colors.accent },

@@ -9,16 +9,27 @@ export function HomeScreen({ onProject }: { onProject: (p: ProcessResult) => voi
   const [busy, setBusy] = useState(false);
   const models = useMemo(() => Depthify.getModelStatus(), []);
 
-  const pick = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
-    if (res.canceled || !res.assets?.[0]) return;
-    setBusy(true);
+  /** legacy = Android's classic file chooser (works with any gallery/file app) instead of the system photo picker. */
+  const pick = async (legacy = false) => {
+    let stage = 'Opening photo picker';
     try {
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, legacy });
+      console.log('[Depthify] picker', res.canceled ? 'canceled' : `${res.assets?.length ?? 0} asset(s)`);
+      if (res.canceled) return;
+      const uri = res.assets?.[0]?.uri;
+      if (!uri) {
+        Alert.alert('No photo received', 'The picker returned no image. Try "Browse files instead".');
+        return;
+      }
+      stage = 'Processing photo';
+      setBusy(true);
       // Runs MiDaS (depth) + U2-Netp (subject) on-device. No network involved.
-      const project = await Depthify.processImage(res.assets[0].uri, 1600);
+      const project = await Depthify.processImage(uri, 1600);
+      console.log('[Depthify] processed', project.depthModel, project.segmentationModel, project.width, project.height);
       onProject(project);
     } catch (e: any) {
-      Alert.alert('Processing failed', String(e?.message ?? e));
+      console.error('[Depthify] ' + stage + ' failed', e);
+      Alert.alert(`${stage} failed`, String(e?.message ?? e));
     } finally {
       setBusy(false);
     }
@@ -38,8 +49,14 @@ export function HomeScreen({ onProject }: { onProject: (p: ProcessResult) => voi
         <Text style={s.note}>Runs 100% offline · no account · no uploads</Text>
       </View>
 
-      <Button title={busy ? 'Analysing depth…' : 'Choose a photo'} onPress={pick} loading={busy} style={{ marginTop: space(8) }} />
-      {busy ? <Text style={s.hint}>Usually 1–4 seconds on a modern phone</Text> : null}
+      <Button title={busy ? 'Analysing depth…' : 'Choose a photo'} onPress={() => pick(false)} loading={busy} style={{ marginTop: space(8) }} />
+      {busy ? (
+        <Text style={s.hint}>Usually 1–4 seconds on a modern phone</Text>
+      ) : (
+        <Text style={s.link} onPress={() => pick(true)}>
+          Browse files instead
+        </Text>
+      )}
     </View>
   );
 }
@@ -67,4 +84,5 @@ const s = StyleSheet.create({
   modelState: { fontSize: 12 },
   note: { color: colors.textFaint, fontSize: 12, marginTop: space(3) },
   hint: { color: colors.textFaint, textAlign: 'center', marginTop: space(3), fontSize: 12 },
+  link: { color: colors.textDim, textAlign: 'center', marginTop: space(4), fontSize: 13, padding: space(2) },
 });
