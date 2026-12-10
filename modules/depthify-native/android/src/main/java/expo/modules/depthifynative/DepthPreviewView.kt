@@ -24,6 +24,24 @@ class DepthPreviewView(context: Context, appContext: AppContext) : ExpoView(cont
   private var playToken = 0
   private val wake = WakeAnimator { invalidate() }
 
+  // Gyroscope parallax, like the live wallpaper (when 3D parallax is on).
+  private var tiltX = 0f
+  private var tiltY = 0f
+  private var tiltOn = false
+  private var lastTiltDraw = 0L
+  private val tilt = TiltSensor(context) { x, y ->
+    tiltX = x; tiltY = y
+    val now = System.currentTimeMillis()
+    if (!wake.running && now - lastTiltDraw >= 30) { lastTiltDraw = now; invalidate() }
+  }
+
+  private fun updateTilt() {
+    val want = isAttachedToWindow && config.parallax
+    if (want == tiltOn) return
+    tiltOn = want
+    if (want) tilt.start() else { tilt.stop(); tiltX = 0f; tiltY = 0f }
+  }
+
   private val ticker = object : Runnable {
     override fun run() {
       if (!wake.running) invalidate()
@@ -58,10 +76,10 @@ class DepthPreviewView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun setConfig(json: String) {
-    // no 3D zoom here: this page previews only the clock / date animations, the photo stays as edited
+    // Every effect exactly as on the lock screen: blur, shadows, glow, 3D zoom, parallax.
     config = runCatching { WallpaperConfig.fromJson(json) }.getOrDefault(WallpaperConfig())
-      .let { it.copy(depth = it.depth.copy(zoom = 0f)) }
     renderer?.config = config
+    updateTilt()
     invalidate()
   }
 
@@ -70,18 +88,20 @@ class DepthPreviewView(context: Context, appContext: AppContext) : ExpoView(cont
     playToken = token
     // Posted: a chip tap changes the animation and the token together, and the props can arrive in any
     // order. Playing after this batch of props makes it always play the animation just chosen.
-    if (token > 0) main.post { if (playToken == token) wake.play(config.anim.copy(enabled = true), scene = false) }
+    if (token > 0) main.post { if (playToken == token) wake.play(config.anim.copy(enabled = true), scene = true) }
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     main.removeCallbacks(ticker)
     main.post(ticker)
+    updateTilt()
   }
 
   override fun onDetachedFromWindow() {
     main.removeCallbacks(ticker)
     wake.cancel()
+    if (tiltOn) { tilt.stop(); tiltOn = false; tiltX = 0f; tiltY = 0f }
     super.onDetachedFromWindow()
   }
 
@@ -92,8 +112,7 @@ class DepthPreviewView(context: Context, appContext: AppContext) : ExpoView(cont
       canvas.drawColor(Color.BLACK)
       return
     }
-    // No tilt here: the preview is about the clock and its animation.
-    r.draw(canvas, width, height, 0f, 0f, Date(), true, wake.state)
+    r.draw(canvas, width, height, tiltX, tiltY, Date(), true, wake.state)
   }
 
   companion object {

@@ -21,8 +21,10 @@ import {
   type DateConfig,
   type ProcessResult,
   type Stroke,
+  type WallpaperAnalysis,
   type WallpaperConfig,
 } from '../../modules/depthify-native';
+import { applySuggestion, suggest, type Suggestion, type SuggestionPart } from '../aiSuggest';
 import { clockBox, computeLayout, photoRect } from '../clockLayout';
 import { ANIMATIONS } from '../animations';
 import { applyStyle, fitClock, CLOCK_STYLES, DATE_FORMATS, DEFAULT_CONFIG, type ClockStyle } from '../clockStyles';
@@ -32,8 +34,9 @@ import { Button, Chip, Row } from '../components/ui';
 import { WallpaperPreview, type PreviewMode } from '../components/WallpaperPreview';
 import { clockColors, colors, space } from '../theme';
 
-type Tab = 'photo' | 'clock' | 'date' | 'effects' | 'wake' | 'info' | 'mask' | 'depth' | 'motion' | 'export';
+type Tab = 'ai' | 'photo' | 'clock' | 'date' | 'effects' | 'wake' | 'info' | 'mask' | 'depth' | 'motion' | 'export';
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'ai', label: 'AI ✨' },
   { id: 'photo', label: 'Photo' },
   { id: 'clock', label: 'Clock' },
   { id: 'date', label: 'Date' },
@@ -67,7 +70,7 @@ export function EditorScreen({
   const previewW = previewH * (screen.width / screen.height);
   const image = { width: project.width, height: project.height };
 
-  const [tab, setTab] = useState<Tab>('clock');
+  const [tab, setTab] = useState<Tab>(initial ? 'clock' : 'ai');
   const [config, setConfig] = useState<WallpaperConfig>(
     () => initial?.config ?? autoPlace(DEFAULT_CONFIG, project, image, previewW, previewH)
   );
@@ -79,6 +82,33 @@ export function EditorScreen({
   const [playToken, setPlayToken] = useState(0);
   const [liveActive, setLiveActive] = useState(() => Depthify.isLiveWallpaperActive());
   const [presets, setPresets] = useState<Preset[]>(() => Depthify.readStore<Preset[]>('presets', []));
+
+  // ---- AI: analyse the photo (offline) and suggest a look, placement, effects and animations ----
+  const [analysis, setAnalysis] = useState<WallpaperAnalysis | null>(null);
+  const [aiError, setAiError] = useState(false);
+  const suggestion: Suggestion | null = useMemo(() => (analysis ? suggest(analysis) : null), [analysis]);
+  const autoApplied = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    Depthify.analyzeWallpaper({ source: project.source, depth: project.depth, mask: initial?.mask ?? project.mask })
+      .then((a) => alive && setAnalysis(a))
+      .catch(() => alive && setAiError(true));
+    return () => {
+      alive = false;
+    };
+  }, [project]);
+  // A brand-new wallpaper starts from the AI's suggestions.
+  useEffect(() => {
+    if (!suggestion || initial || autoApplied.current) return;
+    autoApplied.current = true;
+    setConfig((cfg) => applySuggestion(cfg, suggestion, ['look', 'place', 'effects', 'animation'], image, previewW, previewH));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestion]);
+  const applyAi = (parts: SuggestionPart[]) => {
+    if (!suggestion) return;
+    setConfig((cfg) => applySuggestion(cfg, suggestion, parts, image, previewW, previewH));
+    if (parts.includes('animation')) setPlayToken((n) => n + 1);
+  };
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -108,7 +138,7 @@ export function EditorScreen({
   }, [config, mask, foreground, project]);
 
   const mode: PreviewMode = tab === 'mask' ? 'mask' : tab === 'depth' ? 'depth' : 'wallpaper';
-  const editable = tab === 'photo' || tab === 'clock' || tab === 'date' || tab === 'effects' || tab === 'info';
+  const editable = tab === 'ai' || tab === 'photo' || tab === 'clock' || tab === 'date' || tab === 'effects' || tab === 'info';
   const layers = { source: project.source, mid: project.mid, foreground, depth: project.depth };
   const setClock = (patch: Partial<ClockConfig>) => setConfig((c) => ({ ...c, clock: { ...c.clock, ...patch } }));
   const setDate = (patch: Partial<DateConfig>) => setConfig((c) => ({ ...c, date: { ...c.date, ...patch } }));
@@ -282,13 +312,18 @@ export function EditorScreen({
           onStroke={onStroke}
           onConfigChange={editable ? setConfig : undefined}
           gestureTarget={tab === 'photo' ? 'photo' : 'clock'}
+          stretchTarget={tab === 'clock' ? 'clock' : tab === 'date' ? 'date' : undefined}
           preventDateOverlap
         />
         )}
         {busy === 'mask' ? <Text style={s.working}>Refining mask…</Text> : null}
         {editable ? (
           <Text style={s.gestureHint}>
-            {tab === 'photo' ? 'Drag to move the photo · pinch to zoom in or out' : 'Drag to move · pinch to resize · twist to rotate'}
+            {tab === 'photo'
+              ? 'Drag to move the photo · pinch to zoom in or out'
+              : tab === 'clock' || tab === 'date'
+                ? 'Drag the dots to stretch · drag to move · pinch to resize · twist to rotate'
+                : 'Drag to move · pinch to resize · twist to rotate'}
           </Text>
         ) : null}
         {tab === 'wake' ? <Text style={s.gestureHint}>Clock and date animations, as they play when you press the power button</Text> : null}
@@ -301,6 +336,40 @@ export function EditorScreen({
       </ScrollView>
 
       <ScrollView style={s.panel} contentContainerStyle={{ paddingBottom: space(12) }} keyboardShouldPersistTaps="handled">
+        {tab === 'ai' && (
+          <>
+            {!analysis && !aiError ? <Text style={s.help}>Analysing your photo on the phone…</Text> : null}
+            {aiError ? <Text style={s.help}>Couldn't analyse this photo.</Text> : null}
+            {analysis && suggestion ? (
+              <>
+                <Label text="What the AI found" />
+                <AiRow k="Scene" v={suggestion.sceneLabel} />
+                <AiRow k="Main subject" v={analysis.subject.present ? `Yes · ${Math.round(analysis.subject.coverage * 100)}% of the photo` : 'None found'} />
+                <AiRow k="Depth" v={!analysis.depth.available ? 'Not available' : analysis.depth.range > 0.35 ? 'Strong (clear layers)' : 'Shallow'} />
+                <AiRow k="Brightness" v={analysis.brightness < 0.3 ? 'Dark' : analysis.brightness > 0.65 ? 'Bright' : 'Medium'} />
+                <AiRow k="Clock area" v={analysis.clockArea.brightness > 0.6 ? 'Bright' : analysis.clockArea.brightness > 0.45 ? 'Medium' : 'Dark'} />
+                <View style={s.aiColors}>
+                  {analysis.dominant.map((d) => (
+                    <View key={d.color} style={[s.aiColor, { backgroundColor: d.color, flex: Math.max(0.15, d.share) }]} />
+                  ))}
+                </View>
+
+                <Label text="Suggestions" />
+                <AiCard title="Clock look" why={suggestion.reasons.look} onApply={() => applyAi(['look'])} swatch={suggestion.color} />
+                <AiCard title="Placement" why={suggestion.reasons.place} onApply={() => applyAi(['place'])} />
+                <AiCard title="3D effects" why={suggestion.reasons.effects} onApply={() => applyAi(['effects'])} />
+                <AiCard title="Animation" why={`${suggestion.reasons.animation} (${animLabel(suggestion.clockAnim)} + ${animLabel(suggestion.dateAnim)})`}
+                  onApply={() => applyAi(['animation'])} />
+                <Button title="✨  Apply all suggestions" onPress={() => applyAi(['look', 'place', 'effects', 'animation'])} />
+                <Text style={s.help}>
+                  {initial ? '' : 'Already applied to this new wallpaper. '}Everything runs offline on your phone (MiDaS depth + U²-Net
+                  subject + colour analysis). You can still change anything in the other tabs.
+                </Text>
+              </>
+            ) : null}
+          </>
+        )}
+
         {tab === 'photo' && (
           <>
             <Slider label="Zoom" value={config.image.scale} min={0.4} max={5} format={(v) => `${v.toFixed(2)}×`}
@@ -355,6 +424,11 @@ export function EditorScreen({
             {project.palette?.length ? <Text style={s.small}>The last colours come from your photo.</Text> : null}
 
             <Slider label="Size" value={c.size} min={0.08} max={1.1} format={pct} onChange={(v) => setClock({ size: v })} />
+            <Slider label="Stretch width" value={c.stretchX ?? 1} min={0.5} max={3} format={pct} onChange={(v) => setClock({ stretchX: v })} />
+            <Slider label="Stretch height" value={c.stretchY ?? 1} min={0.5} max={3} format={pct} onChange={(v) => setClock({ stretchY: v })} />
+            {(c.stretchX ?? 1) !== 1 || (c.stretchY ?? 1) !== 1 ? (
+              <Chip label="Reset stretch" onPress={() => setClock({ stretchX: 1, stretchY: 1 })} />
+            ) : null}
 
             {c.kind !== 'analog' ? (
               <>
@@ -439,6 +513,11 @@ export function EditorScreen({
                 </Row>
                 <Swatches colors={palette} value={d.color} onChange={(v) => setDate({ color: v })} />
                 <Slider label="Size" value={d.size} min={0.02} max={0.12} format={pct} onChange={(v) => setDate({ size: v })} />
+                <Slider label="Stretch width" value={d.stretchX ?? 1} min={0.5} max={3} format={pct} onChange={(v) => setDate({ stretchX: v })} />
+                <Slider label="Stretch height" value={d.stretchY ?? 1} min={0.5} max={3} format={pct} onChange={(v) => setDate({ stretchY: v })} />
+                {(d.stretchX ?? 1) !== 1 || (d.stretchY ?? 1) !== 1 ? (
+                  <Chip label="Reset stretch" onPress={() => setDate({ stretchX: 1, stretchY: 1 })} />
+                ) : null}
                 <Slider label="Spacing" value={d.letterSpacing} min={-0.05} max={0.5} format={(v) => v.toFixed(2)}
                   onChange={(v) => setDate({ letterSpacing: v })} />
                 <Slider label="Opacity" value={d.opacity} min={0.1} max={1} format={pct} onChange={(v) => setDate({ opacity: v })} />
@@ -655,6 +734,29 @@ function autoPlace(
 }
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const animLabel = (id: string) => ANIMATIONS.find((a) => a.id === id)?.label ?? id;
+
+function AiRow({ k, v }: { k: string; v: string }) {
+  return (
+    <View style={s.aiRow}>
+      <Text style={s.aiKey}>{k}</Text>
+      <Text style={s.aiVal}>{v}</Text>
+    </View>
+  );
+}
+
+function AiCard({ title, why, onApply, swatch }: { title: string; why: string; onApply: () => void; swatch?: string }) {
+  return (
+    <View style={s.aiCard}>
+      <View style={{ flex: 1 }}>
+        <Text style={s.aiTitle}>{title}</Text>
+        <Text style={s.aiWhy}>{why}</Text>
+      </View>
+      {swatch ? <View style={[s.swatch, { backgroundColor: swatch, marginRight: space(2) }]} /> : null}
+      <Chip label="Apply" onPress={onApply} />
+    </View>
+  );
+}
 
 function Label({ text }: { text: string }) {
   return <Text style={s.label}>{text}</Text>;
@@ -755,6 +857,17 @@ function StyleCard({ style, active, color, onPress }: { style: ClockStyle; activ
 }
 
 const s = StyleSheet.create({
+  aiRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
+  aiKey: { color: colors.textDim, fontSize: 14 },
+  aiVal: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  aiColors: { flexDirection: 'row', height: 22, borderRadius: 11, overflow: 'hidden', marginTop: space(2) },
+  aiColor: { height: 22 },
+  aiCard: {
+    flexDirection: 'row', alignItems: 'center', padding: space(3), marginBottom: space(2),
+    borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceHi,
+  },
+  aiTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  aiWhy: { color: colors.textDim, fontSize: 13, marginTop: 2, marginRight: space(2) },
   root: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space(5), paddingVertical: space(3) },
   back: { color: colors.text, fontSize: 15 },

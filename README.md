@@ -14,6 +14,9 @@ Android app that turns a photo into a depth-effect wallpaper. The clock sits **b
 | Live wallpaper (clock with seconds, synced to system time, time zone and date changes) | `DepthWallpaperService.kt`, `ClockRenderer.kt` |
 | 20 wake-up animations on power-button wake (clock and date animate separately, random mode, in-app preview) | `WakeAnimation.kt` (ValueAnimator), `DepthPreviewView.kt`, `src/animations.ts` |
 | Drag / pinch / twist the clock and date, alignment, no-overlap snapping | `WallpaperPreview.tsx`, `src/clockLayout.ts` ⇄ `ClockLayout` in `ClockRenderer.kt` |
+| Stretch the clock and date freely (drag handles or sliders, 50–300% wide / tall) | `WallpaperPreview.tsx`, `ClockLayer.tsx` ⇄ `ClockRenderer.kt` |
+| AI suggestions: scene, subject, depth, colours, best clock area → look, placement, 3D effects, animations (offline) | `WallpaperAnalyzer.kt`, `src/aiSuggest.ts`, AI tab in `EditorScreen.tsx` |
+| Lock screen follows the editor automatically when the edited wallpaper is live | `syncLive` in `DepthifyNativeModule.kt` |
 | Manual brush / erase / undo | `WallpaperPreview.tsx` (touch) → `DepthPipeline.applyStrokes` |
 | 19 clock styles (digital, tall, glass, vertical, neon, luxury, gradient, two-tone, outline, flip, analog…), 16 fonts | `src/clockStyles.ts`, `src/fonts.ts` ⇄ `Fonts.kt`, `ClockRenderer.kt` |
 | Date editor (9 formats, font, size, colour, spacing, attached/free) and info line (greeting, battery, alarm, day progress) | `EditorScreen.tsx`, `ClockRenderer.kt` |

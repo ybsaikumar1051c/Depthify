@@ -155,6 +155,11 @@ class DepthifyNativeModule : Module() {
       pipeline.process(uri, maxSide.coerceIn(512, 2560))
     }
 
+    /** AI suggestions input: colours, subject, depth and the best clock area of a processed photo. */
+    AsyncFunction("analyzeWallpaper") { sourcePath: String, depthPath: String, maskPath: String ->
+      WallpaperAnalyzer.analyze(sourcePath, depthPath.ifBlank { null }, maskPath.ifBlank { null })
+    }
+
     AsyncFunction("applyMaskStrokes") { projectDir: String, maskPath: String, strokesJson: String ->
       pipeline.applyStrokes(projectDir, maskPath, strokesJson)
     }

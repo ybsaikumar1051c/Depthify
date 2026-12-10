@@ -70,6 +70,8 @@ export const DEFAULT_DATE: DateConfig = {
   x: 0.5,
   y: 0.1,
   align: 'center',
+  stretchX: 1,
+  stretchY: 1,
 };
 
 export const DEFAULT_CLOCK: ClockConfig = applyStyle(
@@ -95,6 +97,8 @@ export const DEFAULT_CLOCK: ClockConfig = applyStyle(
     overlap: 1,
     use24h: true,
     seconds: true,
+    stretchX: 1,
+    stretchY: 1,
   },
   CLOCK_STYLES[0]
 );

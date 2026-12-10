@@ -37,7 +37,10 @@ data class ClockConfig(
   /** 1 = subject fully covers the clock, 0 = clock fully in front of the subject. */
   val overlap: Float = 1f,
   val use24h: Boolean = true,
-  val seconds: Boolean = false
+  val seconds: Boolean = false,
+  /** Stretch (1 = normal), 0.5..2: wider / taller without changing the layout. */
+  val stretchX: Float = 1f,
+  val stretchY: Float = 1f
 )
 
 data class DateConfig(
@@ -57,7 +60,9 @@ data class DateConfig(
   val gap: Float = 0.01f,
   val x: Float = 0.5f,
   val y: Float = 0.10f,
-  val align: Align = Align.CENTER
+  val align: Align = Align.CENTER,
+  val stretchX: Float = 1f,
+  val stretchY: Float = 1f
 )
 
 data class InfoConfig(
@@ -156,7 +161,9 @@ data class WallpaperConfig(
           glow = c.f("glow", 0f, 0f, 1f),
           overlap = c.f("overlap", 1f, 0f, 1f),
           use24h = c.optBoolean("use24h", true),
-          seconds = c.optBoolean("seconds", false)
+          seconds = c.optBoolean("seconds", false),
+          stretchX = c.f("stretchX", 1f, 0.5f, 3f),
+          stretchY = c.f("stretchY", 1f, 0.5f, 3f)
         ),
         date = DateConfig(
           show = d.optBoolean("show", true),
@@ -171,7 +178,9 @@ data class WallpaperConfig(
           gap = d.f("gap", 0.01f, -0.2f, 0.4f),
           x = d.f("x", 0.5f, -0.5f, 1.5f),
           y = d.f("y", 0.10f, -0.2f, 1.1f),
-          align = align(d.optString("align"))
+          align = align(d.optString("align")),
+          stretchX = d.f("stretchX", 1f, 0.5f, 3f),
+          stretchY = d.f("stretchY", 1f, 0.5f, 3f)
         ),
         info = InfoConfig(
           battery = i.optBoolean("battery", false),

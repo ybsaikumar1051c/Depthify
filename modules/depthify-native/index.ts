@@ -62,6 +62,9 @@ export type ClockConfig = {
   overlap: number;
   use24h: boolean;
   seconds: boolean;
+  /** Stretch 0.5..3 (1 = normal): wider / taller without changing the layout. */
+  stretchX: number;
+  stretchY: number;
 };
 
 export type DateConfig = {
@@ -79,6 +82,8 @@ export type DateConfig = {
   x: number;
   y: number;
   align: Align;
+  stretchX: number;
+  stretchY: number;
 };
 
 /** Wake-up animation (played when the screen turns on). Mirror of AnimConfig in WallpaperConfig.kt. */
@@ -119,6 +124,24 @@ export type ClockSnapshot = {
   info: string;
 };
 
+/** Offline analysis of a processed photo (WallpaperAnalyzer.kt). Fractions are 0..1 of the image. */
+export type WallpaperAnalysis = {
+  brightness: number;
+  saturation: number;
+  colorfulness: number;
+  dominant: { color: string; share: number }[];
+  /** dominant hue in degrees */
+  hue: number;
+  greenShare: number;
+  blueShare: number;
+  warmShare: number;
+  detail: number;
+  subject: { present: boolean; coverage: number; top: number; bottom: number; centerX: number; width: number; height: number };
+  depth: { range: number; mean: number; available: boolean };
+  /** best band for the clock: its top y, height, brightness and how much of it the subject covers */
+  clockArea: { y: number; height: number; brightness: number; occlusion: number };
+};
+
 export type FontMetrics = Record<string, { ascent: number; descent: number }>;
 
 export type SavedProject = { projectDir: string; source: string; modified: number };
@@ -145,6 +168,7 @@ declare class DepthifyNativeModule extends NativeModule<Events> {
   setStaticWallpaper(path: string, target: 'home' | 'lock' | 'both'): Promise<boolean>;
   applyLiveWallpaper(layersJson: string, configJson: string, forcePicker: boolean): Promise<{ openedPicker: boolean }>;
   syncLive(layersJson: string, configJson: string): Promise<boolean>;
+  analyzeWallpaper(sourcePath: string, depthPath: string, maskPath: string): Promise<WallpaperAnalysis>;
   renderAodImage(foregroundPath: string): Promise<string>;
   getRotation(): string | null;
   setRotation(projectsJson: string, intervalMinutes: number): Promise<boolean>;
@@ -192,6 +216,8 @@ export const Depthify = {
   saveToGallery: (path: string) => Native.saveToGallery(path),
   setStaticWallpaper: (path: string, target: 'home' | 'lock' | 'both') => Native.setStaticWallpaper(path, target),
   /** forcePicker: open the system screen even if Depthify is already live (e.g. to add the home screen). */
+  analyzeWallpaper: (p: { source: string; depth?: string; mask?: string }) =>
+    Native.analyzeWallpaper(p.source, p.depth ?? '', p.mask ?? ''),
   /** If this wallpaper is the live one, push its current settings to the lock screen. */
   syncLive: (layers: Layers, config: WallpaperConfig) => Native.syncLive(JSON.stringify(layers), JSON.stringify(config)),
   applyLiveWallpaper: (layers: Layers, config: WallpaperConfig, forcePicker = false) =>

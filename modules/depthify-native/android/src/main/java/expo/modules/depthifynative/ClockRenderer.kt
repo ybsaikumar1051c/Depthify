@@ -277,6 +277,14 @@ class ClockRenderer(private val context: Context) {
         L.infoBaseline - L.infoSize, L.infoBaseline + L.infoSize * 0.3f, infoBox)
     }
     val dateColor = d.color ?: c.color
+    // Stretch: a scale around a pivot on the side facing the attached date, so the layout is untouched
+    // and the date never gets covered. The animation boxes are stretched the same way.
+    val cpx = L.anchorX
+    val cpy = clockPivotY(cfg, L)
+    val dpx = L.dateX
+    val dpy = datePivotY(cfg, L)
+    stretchBox(clockBox, c.stretchX, c.stretchY, cpx, cpy)
+    if (d.show && snap.date.isNotEmpty()) stretchBox(dateBox, d.stretchX, d.stretchY, dpx, dpy)
 
     canvas.save()
     canvas.translate(dx, dy)
@@ -285,7 +293,12 @@ class ClockRenderer(private val context: Context) {
     canvas.save()
     canvas.rotate(c.rotation, L.anchorX, L.pivotY)
     AnimFx.draw(canvas, anim?.clockType ?: "none", anim?.clockT ?: 1f, clockBox, c.color, anim?.seed ?: 0) { a ->
-      withAlpha(canvas, c.opacity * alphaMul * a) { drawClockBody(canvas, snap, c, L) }
+      withAlpha(canvas, c.opacity * alphaMul * a) {
+        canvas.save()
+        canvas.scale(c.stretchX, c.stretchY, cpx, cpy)
+        drawClockBody(canvas, snap, c, L)
+        canvas.restore()
+      }
     }
     if (d.show && d.attached && snap.date.isNotEmpty()) {
       AnimFx.draw(canvas, anim?.dateType ?: "none", anim?.dateT ?: 1f, dateBox, dateColor, (anim?.seed ?: 0) + 1) { a ->
@@ -342,9 +355,30 @@ class ClockRenderer(private val context: Context) {
   private fun drawDate(canvas: Canvas, date: String, cfg: WallpaperConfig, L: ClockLayout, alphaMul: Float) {
     val d = cfg.date
     withAlpha(canvas, d.opacity * alphaMul) {
+      canvas.save()
+      canvas.scale(d.stretchX, d.stretchY, L.dateX, datePivotY(cfg, L))
       styled(canvas, date, L.dateX, L.dateBaseline, d.fontId, L.dateSize, L.dateAlign, d.letterSpacing,
         d.color ?: cfg.clock.color, cfg.clock.color2, "solid", false, cfg.clock.shadow, 0f, L.dateAsc, L.dateDesc)
+      canvas.restore()
     }
+  }
+
+  /** Mirror: clockPivotY() / datePivotY() in src/clockLayout.ts */
+  private fun clockPivotY(cfg: WallpaperConfig, L: ClockLayout): Float {
+    val d = cfg.date
+    return if (d.show && d.attached) (if (d.position == "below") L.bottom else L.top) else (L.top + L.bottom) / 2f
+  }
+
+  private fun datePivotY(cfg: WallpaperConfig, L: ClockLayout): Float {
+    val d = cfg.date
+    val top = L.dateBaseline - L.dateAsc
+    val bottom = L.dateBaseline + L.dateDesc
+    return if (d.attached) (if (d.position == "below") top else bottom) else (top + bottom) / 2f
+  }
+
+  private fun stretchBox(b: RectF, sx: Float, sy: Float, px: Float, py: Float) {
+    if (sx == 1f && sy == 1f) return
+    b.set(px + (b.left - px) * sx, py + (b.top - py) * sy, px + (b.right - px) * sx, py + (b.bottom - py) * sy)
   }
 
   private inline fun withAlpha(canvas: Canvas, alpha: Float, block: () -> Unit) {

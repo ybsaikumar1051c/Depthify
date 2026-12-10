@@ -122,3 +122,20 @@ export function photoRect(cfg: WallpaperConfig, image: { width: number; height: 
   const dh = image.height * scale;
   return { left: (w - dw) / 2 + cfg.image.x * w, top: (h - dh) / 2 + cfg.image.y * h, dw, dh };
 }
+
+/** Stretch pivots (mirror of ClockRenderer.clockPivotY / datePivotY): the side facing the attached date. */
+export function clockPivotY(cfg: WallpaperConfig, L: ClockLayout): number {
+  const d = cfg.date;
+  return d.show && d.attached ? (d.position === 'below' ? L.bottom : L.top) : (L.top + L.bottom) / 2;
+}
+
+export function datePivotY(cfg: WallpaperConfig, L: ClockLayout): number {
+  const d = cfg.date;
+  const top = L.dateBaseline - L.dateAsc;
+  const bottom = L.dateBaseline + L.dateDesc;
+  return d.attached ? (d.position === 'below' ? top : bottom) : (top + bottom) / 2;
+}
+
+/** SVG transform for a stretch around (px, py). */
+export const stretchTransform = (sx: number, sy: number, px: number, py: number) =>
+  sx === 1 && sy === 1 ? undefined : `translate(${px}, ${py}) scale(${sx}, ${sy}) translate(${-px}, ${-py})`;

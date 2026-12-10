@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Rect, Stop, TSpan, Text as SvgText } from 'react-native-svg';
 import { Depthify, type Align, type ClockSnapshot, type WallpaperConfig } from '../../modules/depthify-native';
-import { computeLayout, type ClockLayout } from '../clockLayout';
+import { clockPivotY, computeLayout, datePivotY, stretchTransform, type ClockLayout } from '../clockLayout';
 import { fontMetrics, fontProps } from '../fonts';
 
 const anchor = (a: Align) => (a === 'left' ? 'start' : a === 'right' ? 'end' : 'middle') as 'start' | 'middle' | 'end';
@@ -331,7 +331,7 @@ export function ClockLayer({
 
   const dateEl =
     d.show && snap.date ? (
-      <G opacity={d.opacity * alphaMul}>
+      <G opacity={d.opacity * alphaMul} transform={stretchTransform(d.stretchX ?? 1, d.stretchY ?? 1, L.dateX, datePivotY(config, L))}>
         <StyledText id={`${idPrefix}d`} text={snap.date} x={L.dateX} y={L.dateBaseline} fontId={d.fontId} size={L.dateSize}
           align={L.dateAlign} letterSpacing={d.letterSpacing} color={d.color || c.color} color2={c.color2}
           fill="solid" outline={false} shadow={c.shadow} glow={0} />
@@ -341,7 +341,9 @@ export function ClockLayer({
   return (
     <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
       <G transform={`rotate(${c.rotation}, ${L.anchorX}, ${L.pivotY})`}>
-        <G opacity={c.opacity * alphaMul}>{clock}</G>
+        <G opacity={c.opacity * alphaMul} transform={stretchTransform(c.stretchX ?? 1, c.stretchY ?? 1, L.anchorX, clockPivotY(config, L))}>
+          {clock}
+        </G>
         {d.attached ? dateEl : null}
         {snap.info ? (
           <G opacity={d.opacity * Math.max(c.opacity, 0.6) * alphaMul}>
