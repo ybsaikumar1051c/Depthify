@@ -136,10 +136,26 @@ export type WallpaperAnalysis = {
   blueShare: number;
   warmShare: number;
   detail: number;
-  subject: { present: boolean; coverage: number; top: number; bottom: number; centerX: number; width: number; height: number };
+  subject: {
+    present: boolean;
+    coverage: number;
+    top: number;
+    bottom: number;
+    centerX: number;
+    width: number;
+    height: number;
+    /** centre x / width of the subject's head (its top ~18%) */
+    headX?: number;
+    headWidth?: number;
+  };
+  /** bright or blue share of the top third */
+  skyShare?: number;
   depth: { range: number; mean: number; available: boolean };
-  /** best band for the clock: its top y, height, brightness and how much of it the subject covers */
-  clockArea: { y: number; height: number; brightness: number; occlusion: number };
+  /**
+   * Best band for the clock: its top y, height, how much of it the subject covers, and the
+   * brightness / tone spread / average colour of the background that stays visible there.
+   */
+  clockArea: { y: number; height: number; brightness: number; occlusion: number; spread?: number; color?: string };
 };
 
 export type FontMetrics = Record<string, { ascent: number; descent: number }>;

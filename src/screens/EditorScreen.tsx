@@ -86,7 +86,8 @@ export function EditorScreen({
   // ---- AI: analyse the photo (offline) and suggest a look, placement, effects and animations ----
   const [analysis, setAnalysis] = useState<WallpaperAnalysis | null>(null);
   const [aiError, setAiError] = useState(false);
-  const suggestion: Suggestion | null = useMemo(() => (analysis ? suggest(analysis) : null), [analysis]);
+  const [aiVariant, setAiVariant] = useState(0);
+  const suggestion: Suggestion | null = useMemo(() => (analysis ? suggest(analysis, aiVariant) : null), [analysis, aiVariant]);
   const autoApplied = useRef(false);
   useEffect(() => {
     let alive = true;
@@ -108,6 +109,15 @@ export function EditorScreen({
     if (!suggestion) return;
     setConfig((cfg) => applySuggestion(cfg, suggestion, parts, image, previewW, previewH));
     if (parts.includes('animation')) setPlayToken((n) => n + 1);
+  };
+  /** Next ranked idea (look + animation), applied straight away and played. */
+  const anotherIdea = () => {
+    if (!analysis) return;
+    const v = aiVariant + 1;
+    setAiVariant(v);
+    const sg = suggest(analysis, v);
+    setConfig((cfg) => applySuggestion(cfg, sg, ['look', 'effects', 'animation'], image, previewW, previewH));
+    setPlayToken((n) => n + 1);
   };
 
   useEffect(() => {
@@ -343,7 +353,7 @@ export function EditorScreen({
             {analysis && suggestion ? (
               <>
                 <Label text="What the AI found" />
-                <AiRow k="Scene" v={suggestion.sceneLabel} />
+                <AiRow k="Scene" v={`${suggestion.sceneLabel} · ${Math.round(suggestion.confidence * 100)}% sure`} />
                 <AiRow k="Main subject" v={analysis.subject.present ? `Yes · ${Math.round(analysis.subject.coverage * 100)}% of the photo` : 'None found'} />
                 <AiRow k="Depth" v={!analysis.depth.available ? 'Not available' : analysis.depth.range > 0.35 ? 'Strong (clear layers)' : 'Shallow'} />
                 <AiRow k="Brightness" v={analysis.brightness < 0.3 ? 'Dark' : analysis.brightness > 0.65 ? 'Bright' : 'Medium'} />
@@ -354,13 +364,15 @@ export function EditorScreen({
                   ))}
                 </View>
 
-                <Label text="Suggestions" />
+                <Label text={aiVariant ? `Suggestions · idea ${(aiVariant % 4) + 1} of 4` : 'Suggestions'} />
                 <AiCard title="Clock look" why={suggestion.reasons.look} onApply={() => applyAi(['look'])} swatch={suggestion.color} />
                 <AiCard title="Placement" why={suggestion.reasons.place} onApply={() => applyAi(['place'])} />
                 <AiCard title="3D effects" why={suggestion.reasons.effects} onApply={() => applyAi(['effects'])} />
                 <AiCard title="Animation" why={`${suggestion.reasons.animation} (${animLabel(suggestion.clockAnim)} + ${animLabel(suggestion.dateAnim)})`}
                   onApply={() => applyAi(['animation'])} />
                 <Button title="✨  Apply all suggestions" onPress={() => applyAi(['look', 'place', 'effects', 'animation'])} />
+                <View style={{ height: space(2) }} />
+                <Button title="🔀  Another idea (look + animation)" variant="ghost" onPress={anotherIdea} />
                 <Text style={s.help}>
                   {initial ? '' : 'Already applied to this new wallpaper. '}Everything runs offline on your phone (MiDaS depth + U²-Net
                   subject + colour analysis). You can still change anything in the other tabs.

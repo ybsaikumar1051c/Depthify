@@ -84,6 +84,23 @@ object WallpaperAnalyzer {
     val hasSubject = coverage > 0.03 && bottom >= top
     val subjW = if (hasSubject) (maxX - minX + 1).toDouble() / W else 0.0
     val subjH = if (hasSubject) (bottom - top + 1).toDouble() / h else 0.0
+    // head: the subject's top ~18% (arms / props make the bounding-box centre drift sideways)
+    var headCx = 0.5; var headW = 0.0
+    if (hasSubject && mask != null) {
+      val hy1 = top + max(2, ((bottom - top + 1) * 0.18f).toInt())
+      var sx = 0.0; var cnt = 0; var hMin = W; var hMax = -1
+      for (yy in top until min(h, hy1)) for (xx in 0 until W) if (mask[yy * W + xx] > 0.5f) {
+        sx += xx; cnt++; hMin = min(hMin, xx); hMax = max(hMax, xx)
+      }
+      if (cnt > 0) { headCx = (sx / cnt + 0.5) / W; headW = (hMax - hMin + 1).toDouble() / W }
+    }
+    // sky: bright or blue pixels in the top third
+    var sky = 0
+    for (i in 0 until W * (h / 3)) {
+      Color.colorToHSV(px[i], hsv)
+      if ((hsv[0] in 185f..250f && hsv[1] > 0.15f && hsv[2] > 0.45f) || (hsv[1] < 0.12f && hsv[2] > 0.85f)) sky++
+    }
+    val skyShare = sky.toDouble() / max(1, W * (h / 3))
 
     // ---- depth ----
     var depthRange = 0.0; var depthMean = 0.0
@@ -96,23 +113,38 @@ object WallpaperAnalyzer {
     // ---- best clock area: a calm band, ideally with the subject's head tucked into its lower part ----
     val bandH = max(4, (h * 0.13f).toInt())
     val x0 = (W * 0.1f).toInt(); val x1 = (W * 0.9f).toInt()
+    // Only the background that stays visible counts for colour (the clock sits behind the subject).
     var best = -1.0; var bestY = (h * 0.12f).toInt(); var bestLuma = 0.5; var bestOcc = 0.0
+    var bestSpread = 0.0; var bestColor = Color.GRAY
     var y = (h * 0.05f).toInt()
     while (y + bandH < h * 0.68f) {
-      var g = 0.0; var l = 0.0; var occ = 0.0; var cnt = 0
+      var g = 0.0; var occ = 0.0; var cnt = 0
+      var l = 0.0; var l2 = 0.0; var r = 0.0; var gr = 0.0; var b = 0.0; var d = 0.0; var vis = 0
       for (yy in y until y + bandH) for (xx in x0 until x1) {
         val i = yy * W + xx
-        g += grad[i]; l += luma[i]; cnt++
-        if (mask != null && mask[i] > 0.5f) occ++
+        g += grad[i]; cnt++
+        if (mask != null && mask[i] > 0.5f) { occ++; continue }
+        val li = luma[i].toDouble()
+        l += li; l2 += li * li; vis++
+        r += Color.red(px[i]); gr += Color.green(px[i]); b += Color.blue(px[i])
+        if (depth != null) d += depth[i]
       }
-      g /= cnt; l /= cnt; occ /= cnt
+      g /= cnt; occ /= cnt
+      val v = max(1, vis)
+      l /= v; d /= v
+      val spread = sqrt(max(0.0, l2 / v - l * l))
       val calm = 1.0 - min(1.0, g / 0.25)
-      // depth effect looks best when the subject covers ~15-45% of the clock
+      // depth effect looks best when the subject covers ~12-50% of the clock
       val occScore = if (!hasSubject) 0.0 else if (occ in 0.12..0.5) 1.0 else if (occ < 0.12) occ / 0.12 * 0.6 else max(0.0, 1.0 - (occ - 0.5) * 2.5)
       val high = 1.0 - y.toDouble() / h // prefer the upper part of the screen
-      val score = calm * 0.45 + occScore * 0.4 + high * 0.15
-      if (score > best) { best = score; bestY = y; bestLuma = l; bestOcc = occ }
-      y += max(1, h / 50)
+      val far = if (depth != null) 1.0 - min(1.0, d) else 0.5 // clock reads as "in the distance" over far background
+      val even = 1.0 - min(1.0, spread / 0.3) // even tone → readable in one colour
+      val score = calm * 0.32 + occScore * 0.33 + even * 0.15 + far * 0.08 + high * 0.12
+      if (score > best) {
+        best = score; bestY = y; bestLuma = l; bestOcc = occ; bestSpread = spread
+        bestColor = Color.rgb((r / v).toInt(), (gr / v).toInt(), (b / v).toInt())
+      }
+      y += max(1, h / 80)
     }
 
     return mapOf(
@@ -132,14 +164,19 @@ object WallpaperAnalyzer {
         "bottom" to if (hasSubject) (bottom + 1).toDouble() / h else 0.0,
         "centerX" to if (hasSubject) (minX + maxX + 1) / 2.0 / W else 0.5,
         "width" to subjW,
-        "height" to subjH
+        "height" to subjH,
+        "headX" to headCx,
+        "headWidth" to headW
       ),
+      "skyShare" to skyShare,
       "depth" to mapOf("range" to depthRange, "mean" to depthMean, "available" to (depth != null)),
       "clockArea" to mapOf(
         "y" to bestY.toDouble() / h,
         "height" to bandH.toDouble() / h,
         "brightness" to bestLuma,
-        "occlusion" to bestOcc
+        "occlusion" to bestOcc,
+        "spread" to bestSpread,
+        "color" to hex(bestColor)
       )
     )
   }
