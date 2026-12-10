@@ -436,7 +436,23 @@ class ClockRenderer(private val context: Context) {
       text.clearShadowLayer()
     }
 
-    applyShadow(text, shadow, size)
+    // Drop shadow: offset dark copies (mirror of ClockLayer.tsx), so soft / strong look exactly like the
+    // editor and also work with outline, gradient and glass text (a paint shadow layer barely showed there).
+    if (shadow == "soft" || shadow == "strong") {
+      val strong = shadow == "strong"
+      val sdy = size * (if (strong) 0.035f else 0.02f)
+      val spread = size * (if (strong) 0.012f else 0.03f)
+      val op = if (strong) 0.45f else 0.16f
+      text.shader = null
+      text.clearShadowLayer()
+      text.style = if (outline) Paint.Style.STROKE else Paint.Style.FILL
+      text.strokeWidth = size * 0.022f
+      text.color = Color.argb((op * 255).roundToInt(), 0, 0, 0)
+      canvas.drawText(s, x - spread, baseline + sdy, text)
+      canvas.drawText(s, x, baseline + sdy, text)
+      canvas.drawText(s, x + spread, baseline + sdy, text)
+    }
+    text.clearShadowLayer()
     if (outline) {
       text.style = Paint.Style.STROKE
       text.strokeWidth = size * 0.022f
